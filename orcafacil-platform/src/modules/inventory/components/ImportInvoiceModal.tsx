@@ -22,6 +22,7 @@ import {
   FileUp,
   Loader2,
   Package,
+  Pencil,
   Percent,
   Upload,
   X,
@@ -46,6 +47,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
   const [importResult, setImportResult] = useState<InvoiceImportResult | null>(null)
   const [customMargin, setCustomMargin] = useState('')
   const [itemMargins, setItemMargins] = useState<Record<string, string>>({})
+  const [editingItemId, setEditingItemId] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
   if (!open) return null
@@ -59,6 +61,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     setImportResult(null)
     setCustomMargin('')
     setItemMargins({})
+    setEditingItemId(null)
     setIsDragging(false)
   }
 
@@ -557,15 +560,56 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                         <td className="px-3 py-2 font-mono font-bold text-blue-700 whitespace-nowrap">
                           #{item.code || idx + 1}
                         </td>
-                        <td className="px-3 py-2 font-medium text-gray-900 min-w-[240px]">
-                          <input
-                            type="text"
-                            value={item.name}
-                            onChange={(e) => handleItemNameChange(idx, e.target.value)}
-                            aria-label={`Descrição do material ${idx + 1}`}
-                            placeholder="Descrição do material"
-                            className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                          />
+                        <td className="px-3 py-2 font-medium text-gray-900 min-w-[260px]">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={item.name}
+                              disabled={editingItemId !== item.id}
+                              autoFocus={editingItemId === item.id}
+                              onChange={(e) => handleItemNameChange(idx, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === 'Escape') {
+                                  e.preventDefault()
+                                  setEditingItemId(null)
+                                }
+                              }}
+                              aria-label={`Descrição do material ${idx + 1}`}
+                              placeholder="Descrição do material"
+                              className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                editingItemId === item.id
+                                  ? 'border-blue-500 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/25'
+                                  : 'border-gray-200 bg-gray-100/80 text-gray-700 cursor-not-allowed'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingItemId((prev) => (prev === item.id ? null : item.id))
+                              }
+                              title={
+                                editingItemId === item.id
+                                  ? 'Confirmar alteração da descrição'
+                                  : 'Alterar descrição do material'
+                              }
+                              aria-label={
+                                editingItemId === item.id
+                                  ? 'Confirmar alteração da descrição'
+                                  : 'Alterar descrição do material'
+                              }
+                              className={`shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg border transition cursor-pointer ${
+                                editingItemId === item.id
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  : 'border-gray-200 bg-white text-gray-500 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600'
+                              }`}
+                            >
+                              {editingItemId === item.id ? (
+                                <Check className="h-3.5 w-3.5" />
+                              ) : (
+                                <Pencil className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
                           {item.invoiceProductCode && (
                             <div className="text-[10px] font-mono text-gray-500 mt-1">
                               Cód. da Nota: {item.invoiceProductCode}
