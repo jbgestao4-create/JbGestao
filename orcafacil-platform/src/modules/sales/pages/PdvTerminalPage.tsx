@@ -209,6 +209,48 @@ export function PdvTerminalPage() {
     }, 400)
   }, [handleExitToSales])
 
+  // Calibragem automática da tela do PDV para qualquer resolução/formato sem barras laterais ou horizontais
+  const [viewportScale, setViewportScale] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1
+    const baseW = 1480
+    const baseH = 820
+    const sx = window.innerWidth / baseW
+    const sy = window.innerHeight / baseH
+    return Math.max(0.45, Math.min(1, sx, sy))
+  })
+
+  useEffect(() => {
+    const computeCalibration = () => {
+      const vw = window.visualViewport?.width ?? window.innerWidth
+      const vh = window.visualViewport?.height ?? window.innerHeight
+      const baseW = 1480
+      const baseH = 820
+      const nextScale = Math.max(0.45, Math.min(1, vw / baseW, vh / baseH))
+      setViewportScale(Number(nextScale.toFixed(4)))
+    }
+
+    computeCalibration()
+
+    const prevHtmlOverflow = document.documentElement.style.overflow
+    const prevBodyOverflow = document.body.style.overflow
+    document.documentElement.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+
+    window.addEventListener('resize', computeCalibration)
+    window.addEventListener('orientationchange', computeCalibration)
+    document.addEventListener('fullscreenchange', computeCalibration)
+    window.visualViewport?.addEventListener('resize', computeCalibration)
+
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow
+      document.body.style.overflow = prevBodyOverflow
+      window.removeEventListener('resize', computeCalibration)
+      window.removeEventListener('orientationchange', computeCalibration)
+      document.removeEventListener('fullscreenchange', computeCalibration)
+      window.visualViewport?.removeEventListener('resize', computeCalibration)
+    }
+  }, [])
+
   // Gerenciador de Fullscreen: auto-ativação, persistência após refresh (F5), proteção contra ESC e beforeunload
   useEffect(() => {
     sessionStorage.setItem('pdv_fullscreen_locked', 'true')
@@ -1458,12 +1500,21 @@ export function PdvTerminalPage() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans select-none overflow-hidden">
+    <div className="fixed inset-0 z-50 h-dvh w-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans select-none overflow-hidden">
+      <div
+        className="flex flex-col overflow-hidden"
+        style={{
+          width: `${100 / viewportScale}%`,
+          height: `${100 / viewportScale}%`,
+          transform: `scale(${viewportScale})`,
+          transformOrigin: 'top left',
+        }}
+      >
 
       {/* ============================================================== */}
       {/* 1. BARRA SUPERIOR DO TERMINAL (STATUS, CAIXA, OPERADOR, HORÁRIO) */}
       {/* ============================================================== */}
-      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 px-6 backdrop-blur-md">
+      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 px-5 backdrop-blur-md overflow-hidden">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2.5">
             <div className="rounded-lg bg-emerald-500/10 dark:bg-emerald-500/20 p-1.5 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/30 dark:ring-emerald-500/40">
@@ -1539,9 +1590,9 @@ export function PdvTerminalPage() {
       {/* ============================================================== */}
       {/* 2. ÁREA CENTRAL (GRADE PRINCIPAL DO PDV)                         */}
       {/* ============================================================== */}
-      <main className="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-hidden">
+      <main className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-3.5 p-3.5 overflow-hidden">
         {/* COLUNA ESQUERDA: LEITURA DE CÓDIGO DE BARRAS E TABELA DE PRODUTOS (8/12) */}
-        <section className="lg:col-span-8 flex flex-col gap-4 overflow-hidden">
+        <section className="col-span-8 min-h-0 flex flex-col gap-3.5 overflow-hidden">
           {/* CAMPO DE LEITURA DE CÓDIGO DE BARRAS */}
           <div className="rounded-2xl border-2 border-emerald-500/50 dark:border-emerald-500/40 bg-white/95 dark:bg-slate-900/90 backdrop-blur-md p-3 shadow-md relative z-30">
             <div className="flex items-center justify-between pb-1.5 px-1 text-xs text-slate-600 dark:text-slate-400">
@@ -1752,9 +1803,9 @@ export function PdvTerminalPage() {
         </section>
 
         {/* COLUNA DIREITA: DISPLAY DE VALORES, CLIENTE, ÚLTIMO ITEM E BOTÃO FINALIZAR (4/12) */}
-        <section className="lg:col-span-4 flex flex-col gap-4 overflow-hidden">
+        <section className="col-span-4 min-h-0 flex flex-col gap-3.5 overflow-hidden">
           {/* CAIXA DE IDENTIFICAÇÃO DO CLIENTE */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-4 shadow-sm">
+          <div className="shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-sm">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800/80">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400" />
@@ -1875,15 +1926,15 @@ export function PdvTerminalPage() {
       {/* ============================================================== */}
       {/* 3. BARRA INFERIOR DE ATALHOS DO TECLADO                         */}
       {/* ============================================================== */}
-      <footer className="relative z-10 min-h-18 lg:h-20 shrink-0 border-t-2 border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-4 lg:px-6 flex items-center justify-between overflow-x-auto gap-3 text-sm shadow-md py-2">
-        <div className="flex items-center gap-2.5 font-sans">
+      <footer className="relative z-10 h-18 shrink-0 border-t-2 border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-4 flex items-center justify-between overflow-hidden gap-2 text-xs shadow-md">
+        <div className="flex items-center gap-1.5 font-sans min-w-0">
           <button
             type="button"
             onClick={focusBarcodeInput}
-            className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <Barcode className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <kbd className="rounded-lg bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 text-emerald-600 dark:text-emerald-400 font-mono font-black text-xs">1</kbd>
+            <Barcode className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <kbd className="rounded-md bg-emerald-500/10 dark:bg-emerald-500/20 px-1.5 py-0.5 text-emerald-600 dark:text-emerald-400 font-mono font-black text-[11px]">1</kbd>
             <span>Bipar Produto</span>
           </button>
 
@@ -1891,20 +1942,20 @@ export function PdvTerminalPage() {
             type="button"
             onClick={handleOpenPayment}
             disabled={cart.length === 0}
-            className="flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-white font-extrabold border border-emerald-500/50 shadow-md shadow-emerald-950/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-white font-extrabold border border-emerald-500/50 shadow-md shadow-emerald-950/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
           >
-            <CheckCircle2 className="h-5 w-5 text-emerald-100 shrink-0" />
-            <kbd className="rounded-lg bg-white/20 px-2.5 py-0.5 text-white font-mono font-black text-xs">Enter</kbd>
+            <CheckCircle2 className="h-4 w-4 text-emerald-100 shrink-0" />
+            <kbd className="rounded-md bg-white/20 px-1.5 py-0.5 text-white font-mono font-black text-[11px]">Enter</kbd>
             <span>Finalizar</span>
           </button>
 
           <button
             type="button"
             onClick={() => { setShowCustomerModal(true); }}
-            className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <Users className="h-4.5 w-4.5 text-blue-500 dark:text-blue-400 shrink-0" />
-            <kbd className="rounded-lg bg-blue-500/10 dark:bg-blue-500/20 px-2 py-0.5 text-blue-600 dark:text-blue-400 font-mono font-black text-xs">F2</kbd>
+            <Users className="h-4 w-4 text-blue-500 dark:text-blue-400 shrink-0" />
+            <kbd className="rounded-md bg-blue-500/10 dark:bg-blue-500/20 px-1.5 py-0.5 text-blue-600 dark:text-blue-400 font-mono font-black text-[11px]">F2</kbd>
             <span>Cliente</span>
           </button>
 
@@ -1914,10 +1965,10 @@ export function PdvTerminalPage() {
               setDiscountInput(discount)
               setShowDiscountModal(true)
             }}
-            className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <Tag className="h-4.5 w-4.5 text-amber-500 dark:text-amber-400 shrink-0" />
-            <kbd className="rounded-lg bg-amber-500/10 dark:bg-amber-500/20 px-2 py-0.5 text-amber-600 dark:text-amber-400 font-mono font-black text-xs">F3</kbd>
+            <Tag className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
+            <kbd className="rounded-md bg-amber-500/10 dark:bg-amber-500/20 px-1.5 py-0.5 text-amber-600 dark:text-amber-400 font-mono font-black text-[11px]">F3</kbd>
             <span>Desconto</span>
           </button>
 
@@ -1927,10 +1978,10 @@ export function PdvTerminalPage() {
               if (cart.length > 0) setShowCancelSaleModal(true)
             }}
             disabled={cart.length === 0}
-            className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/70 hover:border-rose-300 dark:hover:border-rose-600/50 px-3.5 py-2.5 text-slate-700 hover:text-rose-700 dark:text-slate-200 dark:hover:text-rose-200 font-bold border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/70 hover:border-rose-300 dark:hover:border-rose-600/50 px-2.5 py-2 text-slate-700 hover:text-rose-700 dark:text-slate-200 dark:hover:text-rose-200 font-bold border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <Trash2 className="h-4.5 w-4.5 text-rose-500 dark:text-rose-400 shrink-0" />
-            <kbd className="rounded-lg bg-rose-500/10 dark:bg-rose-500/20 px-2 py-0.5 text-rose-600 dark:text-rose-400 font-mono font-black text-xs">F4</kbd>
+            <Trash2 className="h-4 w-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            <kbd className="rounded-md bg-rose-500/10 dark:bg-rose-500/20 px-1.5 py-0.5 text-rose-600 dark:text-rose-400 font-mono font-black text-[11px]">F4</kbd>
             <span>Cancelar</span>
           </button>
 
@@ -1940,10 +1991,10 @@ export function PdvTerminalPage() {
               setMovementType('supply')
               setShowMovementModal(true)
             }}
-            className="hidden xl:flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <ArrowDownCircle className="h-4.5 w-4.5 text-cyan-500 dark:text-cyan-400 shrink-0" />
-            <kbd className="rounded-lg bg-cyan-500/10 dark:bg-cyan-500/20 px-2 py-0.5 text-cyan-600 dark:text-cyan-400 font-mono font-black text-xs">F7</kbd>
+            <ArrowDownCircle className="h-4 w-4 text-cyan-500 dark:text-cyan-400 shrink-0" />
+            <kbd className="rounded-md bg-cyan-500/10 dark:bg-cyan-500/20 px-1.5 py-0.5 text-cyan-600 dark:text-cyan-400 font-mono font-black text-[11px]">F7</kbd>
             <span>Suprimento</span>
           </button>
 
@@ -1953,17 +2004,17 @@ export function PdvTerminalPage() {
               setMovementType('bleed')
               setShowMovementModal(true)
             }}
-            className="hidden xl:flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <ArrowUpCircle className="h-4.5 w-4.5 text-purple-500 dark:text-purple-400 shrink-0" />
-            <kbd className="rounded-lg bg-purple-500/10 dark:bg-purple-500/20 px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-black text-xs">F8</kbd>
+            <ArrowUpCircle className="h-4 w-4 text-purple-500 dark:text-purple-400 shrink-0" />
+            <kbd className="rounded-md bg-purple-500/10 dark:bg-purple-500/20 px-1.5 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-black text-[11px]">F8</kbd>
             <span>Sangria</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenQuantityModal}
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 font-bold border transition-all shadow-xs cursor-pointer whitespace-nowrap ${
+            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 font-bold border transition-all shadow-xs cursor-pointer whitespace-nowrap ${
               nextItemQuantity > 0
                 ? quantityOperation === 'subtract'
                   ? 'bg-rose-500/10 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200 border-rose-500 ring-2 ring-rose-500/40 animate-pulse'
@@ -1971,8 +2022,8 @@ export function PdvTerminalPage() {
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
             }`}
           >
-            <Hash className="h-4.5 w-4.5 text-amber-500 dark:text-amber-400 shrink-0" />
-            <kbd className={`rounded-lg px-2 py-0.5 font-mono font-black text-xs ${
+            <Hash className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
+            <kbd className={`rounded-md px-1.5 py-0.5 font-mono font-black text-[11px] ${
               quantityOperation === 'subtract' && nextItemQuantity > 0 ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300' : 'bg-amber-500/10 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
             }`}>
               F9
@@ -1987,29 +2038,30 @@ export function PdvTerminalPage() {
           <button
             type="button"
             onClick={handleOpenPriceCheckModal}
-            className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2.5 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-2 text-slate-800 dark:text-slate-100 font-bold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all shadow-xs cursor-pointer whitespace-nowrap"
           >
-            <Search className="h-4.5 w-4.5 text-[#F5820D] shrink-0" />
-            <kbd className="rounded-lg bg-[#F5820D]/15 px-2 py-0.5 text-[#D96B00] dark:text-[#FBB03B] font-mono font-black text-xs">
+            <Search className="h-4 w-4 text-[#F5820D] shrink-0" />
+            <kbd className="rounded-md bg-[#F5820D]/15 px-1.5 py-0.5 text-[#D96B00] dark:text-[#FBB03B] font-mono font-black text-[11px]">
               F10
             </kbd>
-            <span>Consultar Valor Produto</span>
+            <span>Consultar Preço</span>
           </button>
         </div>
 
-        {/* ATALHO TECLA F12: FECHAMENTO DE CAIXA (COM ESPAÇAMENTO À DIREITA PARA NÃO SOBREPOR BOTÃO DE SUPORTE) */}
-        <div className="mr-32 sm:mr-36">
+        {/* ATALHO TECLA F12: FECHAMENTO DE CAIXA */}
+        <div className="shrink-0 mr-14">
           <button
             type="button"
             onClick={handleOpenCloseSession}
-            className="flex items-center gap-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 px-5 py-3 text-white font-black text-sm tracking-wide border border-rose-400/60 shadow-lg shadow-rose-950/30 transition-all cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 px-4 py-2.5 text-white font-black text-xs tracking-wide border border-rose-400/60 shadow-lg shadow-rose-950/30 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Lock className="h-5 w-5 text-white" />
-            <kbd className="rounded-lg bg-white/20 px-2 py-0.5 text-white font-mono font-black text-xs">F12</kbd>
+            <Lock className="h-4 w-4 text-white shrink-0" />
+            <kbd className="rounded-md bg-white/20 px-1.5 py-0.5 text-white font-mono font-black text-[11px]">F12</kbd>
             <span>FECHAR CAIXA</span>
           </button>
         </div>
       </footer>
+      </div>
 
       {/* ============================================================== */}
       {/* 4. MODAL DE ABERTURA DE CAIXA (OBRIGATÓRIO QUANDO NÃO HOUVER)   */}
