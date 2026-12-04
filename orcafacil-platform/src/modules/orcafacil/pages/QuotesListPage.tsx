@@ -65,14 +65,15 @@ const FILTER_TABS: readonly ('all' | QuoteStatus)[] = [
   'all',
   'draft',
   'sent',
+  'approved',
   'completed',
   'rejected',
 ]
 
 const STATUS_SORT_PRIORITY: Record<QuoteStatus, number> = {
   draft: 1,
-  approved: 2,
-  sent: 3,
+  sent: 2,
+  approved: 3,
   completed: 4,
   rejected: 5,
   expired: 6,

@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@shared/components/ui/Button'
 import { formatCurrency } from '@shared/utils/monetary'
-import { CheckCircle2, Printer, QrCode, X } from 'lucide-react'
+import { formatPhoneNumber } from '@shared/utils/phone'
+import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { CheckCircle2, MessageCircle, Printer, QrCode, Send, X } from 'lucide-react'
 import type { SaleDetail } from '../services/sales.service'
 import { PAYMENT_METHOD_LABELS } from '../services/sales.service'
 
@@ -11,13 +13,91 @@ interface SaleReceiptModalProps {
   onClose: () => void
 }
 
+function buildSaleReceiptWhatsAppMessage(
+  sale: SaleDetail,
+  formattedDate: string,
+  organizationName?: string,
+): string {
+  const lines: string[] = [
+    `*${(organizationName || 'Direct Gest — Sistema de Gestão').toUpperCase()}*`,
+    '_COMPROVANTE DE VENDA NÃO FISCAL_',
+    '--------------------------------',
+    `*Pedido:* ${sale.saleNumber}`,
+    `*Data:* ${formattedDate}`,
+  ]
+
+  if (sale.sellerName || sale.operatorName) {
+    lines.push(`*Vendedor:* ${sale.sellerName || sale.operatorName}`)
+  }
+
+  lines.push('--------------------------------')
+  lines.push(`*Cliente:* ${sale.customerName}`)
+  if (sale.customerDocument) {
+    lines.push(`*CPF/CNPJ:* ${sale.customerDocument}`)
+  }
+  if (sale.customerAddress) {
+    lines.push(`*End:* ${sale.customerAddress}`)
+  }
+
+  lines.push('--------------------------------')
+  lines.push('*ITENS:*')
+  sale.items.forEach((it, idx) => {
+    const typeTag = it.itemType === 'service' ? ' (Serviço)' : ''
+    lines.push(
+      `${idx + 1}. ${it.description}${typeTag} — ${it.quantity} ${it.unit} x ${formatCurrency(it.unitPrice)} = *${formatCurrency(it.total)}*`,
+    )
+  })
+
+  lines.push('--------------------------------')
+  lines.push(`Subtotal: ${formatCurrency(sale.subtotal)}`)
+  if (Number(sale.discount) > 0) {
+    lines.push(`Desconto: - ${formatCurrency(sale.discount)}`)
+  }
+  lines.push(`*TOTAL PAGO: ${formatCurrency(sale.total)}*`)
+  lines.push(`*Forma de Pagamento:* ${PAYMENT_METHOD_LABELS[sale.paymentMethod]}`)
+
+  if (sale.fiscalInvoice) {
+    lines.push('--------------------------------')
+    lines.push(`*NFC-e Autorizada* • Nº ${sale.fiscalInvoice.number} • Série ${sale.fiscalInvoice.series}`)
+    lines.push(`Chave: ${sale.fiscalInvoice.accessKey}`)
+  }
+
+  lines.push('--------------------------------')
+  lines.push('Obrigado pela preferência! Volte sempre!')
+
+  return lines.join('\n')
+}
+
 export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null)
+  const { currentOrganization } = useOrganization()
+  const [showWhatsAppInput, setShowWhatsAppInput] = useState(false)
+  const [whatsAppPhone, setWhatsAppPhone] = useState('')
+
+  useEffect(() => {
+    if (open && sale) {
+      setShowWhatsAppInput(false)
+      setWhatsAppPhone(sale.customerPhone ? formatPhoneNumber(sale.customerPhone) : '')
+    }
+  }, [open, sale])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      if (e.key === 'Enter' || e.key.toLowerCase() === 'p') {
+      const target = e.target
+      const isTypingInInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+
+      if (e.key === 'Escape') {
+        if (showWhatsAppInput) {
+          setShowWhatsAppInput(false)
+        } else {
+          onClose()
+        }
+        return
+      }
+      if (!isTypingInInput && (e.key === 'Enter' || e.key.toLowerCase() === 'p')) {
         e.preventDefault()
         window.print()
       }
@@ -28,7 +108,7 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open, onClose])
+  }, [open, onClose, showWhatsAppInput])
 
   if (!open || !sale) return null
 
@@ -45,6 +125,31 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
     second: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(sale.createdAt))
+
+  const openWhatsAppReceipt = (rawPhone?: string) => {
+    const text = buildSaleReceiptWhatsAppMessage(sale, fullYearDate, currentOrganization?.name)
+    const digits = (rawPhone || '').replace(/\D/g, '')
+    const normalizedPhone =
+      digits.length >= 10
+        ? digits.startsWith('55')
+          ? digits
+          : `55${digits}`
+        : ''
+    const url = normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+    setShowWhatsAppInput(false)
+  }
+
+  const handleWhatsAppButtonClick = () => {
+    const existingDigits = (sale.customerPhone || '').replace(/\D/g, '')
+    if (existingDigits.length >= 10 && !showWhatsAppInput) {
+      openWhatsAppReceipt(existingDigits)
+      return
+    }
+    setShowWhatsAppInput((prev) => !prev)
+  }
 
   return (
     <div className="sale-receipt-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-xs print:bg-white print:p-0">
@@ -221,11 +326,57 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
           </div>
         </div>
 
+        {/* Barra rápida para informar número do WhatsApp quando o cliente não possui telefone cadastrado */}
+        {showWhatsAppInput && (
+          <div className="border-t border-emerald-100 bg-emerald-50/70 px-4 py-3 print:hidden">
+            <label className="block text-[11px] font-semibold text-emerald-900 mb-1.5">
+              WhatsApp do cliente (opcional — deixe em branco para escolher o contato no WhatsApp)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="tel"
+                autoFocus
+                value={whatsAppPhone}
+                onChange={(e) => setWhatsAppPhone(formatPhoneNumber(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    openWhatsAppReceipt(whatsAppPhone)
+                  }
+                }}
+                placeholder="(00) 00000-0000"
+                className="flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs text-gray-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => openWhatsAppReceipt(whatsAppPhone)}
+                className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Enviar
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Rodapé com Ações */}
-        <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 p-4 print:hidden">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            [Esc] Fechar
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-4 print:hidden">
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              [Esc] Fechar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleWhatsAppButtonClick}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+              title="Enviar comprovante de venda via WhatsApp"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Enviar via WhatsApp
+            </Button>
+          </div>
           <Button type="button" size="sm" onClick={handlePrint} className="gap-2">
             <Printer className="h-4 w-4" />
             [Enter] Imprimir Comprovante

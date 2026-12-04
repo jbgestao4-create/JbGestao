@@ -1,5 +1,6 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { dispatchPlanInvalidation, swrCache } from '@shared/lib/swr-cache'
 import type { DashboardModuleCode, ServiceResult, UUID } from '@shared/types/common'
 
 export interface AccessPlan {
@@ -576,6 +577,8 @@ export const accessPlanService = {
       savePlansCache(currentCached)
 
       if (typeof window !== 'undefined') {
+        swrCache.clear()
+        dispatchPlanInvalidation({ reason: 'access-plan-saved' })
         window.dispatchEvent(new CustomEvent('controlesoft:plans_updated', { detail: saved }))
         try {
           localStorage.setItem('controlesoft_plans_updated_at', String(Date.now()))

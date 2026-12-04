@@ -11,6 +11,12 @@ import {
   GitBranch,
   Settings,
   Activity,
+  ToggleLeft,
+  ToggleRight,
+  CheckCircle2,
+  XCircle,
+  X,
+  Loader2,
 } from 'lucide-react'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
@@ -43,21 +49,32 @@ export function DeveloperSettingsPage() {
   const [inactivityMinutes, setInactivityMinutes] = useState<number>(() =>
     systemSettingsService.getLocalInactivityTimeoutMinutes(),
   )
+  const [sitePlanSignupEnabled, setSitePlanSignupEnabled] = useState<boolean>(() =>
+    systemSettingsService.getLocalSitePlanSignupEnabled(),
+  )
+  const [isPlanSignupModalOpen, setIsPlanSignupModalOpen] = useState(false)
+  const [isSavingPlanSignup, setIsSavingPlanSignup] = useState(false)
+  const [planSignupFeedback, setPlanSignupFeedback] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   useEffect(() => {
     let isMounted = true
 
     const loadStats = async () => {
       try {
-        const [compRes, annRes, maintRes, notifRes, updRes, inactRes, siteStats] = await Promise.all([
-          companyManagementService.listAll(),
-          announcementService.listAll(),
-          systemMaintenanceService.getStatus(),
-          systemNotificationService.listAll(),
-          systemUpdateService.listAll(),
-          systemSettingsService.getInactivitySettings(),
-          siteAccessTrackerService.getAccessStats().catch(() => null),
-        ])
+        const [compRes, annRes, maintRes, notifRes, updRes, inactRes, planSignupRes, siteStats] =
+          await Promise.all([
+            companyManagementService.listAll(),
+            announcementService.listAll(),
+            systemMaintenanceService.getStatus(),
+            systemNotificationService.listAll(),
+            systemUpdateService.listAll(),
+            systemSettingsService.getInactivitySettings(),
+            systemSettingsService.getSitePlanSignupSettings(),
+            siteAccessTrackerService.getAccessStats().catch(() => null),
+          ])
 
         if (isMounted) {
           if (siteStats) {
@@ -65,6 +82,9 @@ export function DeveloperSettingsPage() {
           }
           if (inactRes.success && inactRes.data) {
             setInactivityMinutes(inactRes.data.timeoutMinutes)
+          }
+          if (planSignupRes.success && planSignupRes.data) {
+            setSitePlanSignupEnabled(planSignupRes.data.enabled)
           }
           if (compRes.success && compRes.data) {
             setCompaniesCount(compRes.data.length)
@@ -298,6 +318,36 @@ export function DeveloperSettingsPage() {
 
             <button
               type="button"
+              onClick={() => {
+                setPlanSignupFeedback(null)
+                setIsPlanSignupModalOpen(true)
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg border transition shadow-xs cursor-pointer ${
+                sitePlanSignupEnabled
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800'
+                  : 'text-amber-800 dark:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800'
+              }`}
+              title="Habilitar ou desabilitar o cadastro e compra online de planos no site"
+            >
+              {sitePlanSignupEnabled ? (
+                <ToggleRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <ToggleLeft className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              )}
+              <span>Habilitar cadastro no site de plano</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                  sitePlanSignupEnabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-amber-600 text-white'
+                }`}
+              >
+                {sitePlanSignupEnabled ? 'Ativo' : 'Desativado'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void navigate('/dashboard')}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
             >
@@ -361,6 +411,150 @@ export function DeveloperSettingsPage() {
           Sua conta atua como Proprietário do Sistema com privilégios de Superadmin irrestrito. Você pode navegar em qualquer empresa cadastrada para realizar testes operacionais ou alterar planos e módulos em tempo real. Os registros cadastrados em uma empresa não vazam para outras organizações.
         </p>
       </div>
+
+      {/* MODAL: HABILITAR / DESABILITAR CADASTRO DE PLANO NO SITE */}
+      {isPlanSignupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0F294A] px-6 py-4 text-white">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5820D] text-white shadow-sm">
+                  {sitePlanSignupEnabled ? (
+                    <ToggleRight className="h-5 w-5" />
+                  ) : (
+                    <ToggleLeft className="h-5 w-5" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold tracking-tight">
+                    Cadastro de Planos no Site
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    Controle a disponibilidade da compra e cadastro online em Escolher Plano
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPlanSignupModalOpen(false)}
+                aria-label="Fechar"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div
+                className={`rounded-xl border p-4 flex items-start gap-3 ${
+                  sitePlanSignupEnabled
+                    ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/30'
+                    : 'border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/30'
+                }`}
+              >
+                {sitePlanSignupEnabled ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="text-xs leading-relaxed">
+                  <p className="font-extrabold text-slate-900 dark:text-white">
+                    Status atual:{' '}
+                    <span className={sitePlanSignupEnabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+                      {sitePlanSignupEnabled ? 'HABILITADO' : 'DESABILITADO'}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-slate-600 dark:text-slate-300">
+                    {sitePlanSignupEnabled
+                      ? 'Ao clicar em "Escolher Plano" no site, o cliente será redirecionado para a tela de cadastro online da empresa.'
+                      : 'Ao clicar em "Escolher Plano" no site, o cliente verá o aviso de que a compra online ainda não está disponível e será orientado a entrar em contato pelo WhatsApp de Vendas.'}
+                  </p>
+                </div>
+              </div>
+
+              {planSignupFeedback && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                    planSignupFeedback.type === 'success'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300'
+                  }`}
+                >
+                  {planSignupFeedback.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={isSavingPlanSignup || sitePlanSignupEnabled}
+                  onClick={async () => {
+                    setIsSavingPlanSignup(true)
+                    setPlanSignupFeedback(null)
+                    const res = await systemSettingsService.setSitePlanSignupEnabled(true, user?.id)
+                    setIsSavingPlanSignup(false)
+                    if (res.success) {
+                      setSitePlanSignupEnabled(true)
+                      setPlanSignupFeedback({
+                        type: 'success',
+                        text: 'Cadastro de planos no site HABILITADO com sucesso!',
+                      })
+                    } else {
+                      setPlanSignupFeedback({ type: 'error', text: res.error })
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  {isSavingPlanSignup ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  <span>Habilitar</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSavingPlanSignup || !sitePlanSignupEnabled}
+                  onClick={async () => {
+                    setIsSavingPlanSignup(true)
+                    setPlanSignupFeedback(null)
+                    const res = await systemSettingsService.setSitePlanSignupEnabled(false, user?.id)
+                    setIsSavingPlanSignup(false)
+                    if (res.success) {
+                      setSitePlanSignupEnabled(false)
+                      setPlanSignupFeedback({
+                        type: 'success',
+                        text: 'Cadastro de planos no site DESABILITADO. Clientes serão direcionados ao WhatsApp de Vendas.',
+                      })
+                    } else {
+                      setPlanSignupFeedback({ type: 'error', text: res.error })
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  {isSavingPlanSignup ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )}
+                  <span>Desabilitar</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setIsPlanSignupModalOpen(false)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

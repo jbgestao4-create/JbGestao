@@ -339,21 +339,30 @@ export function CustomerQuotesPortalPage() {
     }
   }
 
-  // Filtragem dos orçamentos
+  // Filtragem e ordenação dos orçamentos (sempre com a Proposta Recente Encaminhada em primeiro lugar)
   const filteredQuotes = useMemo(() => {
     if (!portalData?.quotes) return []
 
-    return portalData.quotes.filter((q) => {
-      const matchesStatus = statusFilter === 'all' || q.status === statusFilter
-      const term = searchTerm.toLowerCase().trim()
-      const matchesSearch =
-        !term ||
-        q.quoteNumber.toLowerCase().includes(term) ||
-        (q.notes && q.notes.toLowerCase().includes(term)) ||
-        q.items.some((item) => item.description.toLowerCase().includes(term))
+    const highlightedId = portalData.highlightedQuoteId
+    return portalData.quotes
+      .filter((q) => {
+        const matchesStatus = statusFilter === 'all' || q.status === statusFilter
+        const term = searchTerm.toLowerCase().trim()
+        const matchesSearch =
+          !term ||
+          q.quoteNumber.toLowerCase().includes(term) ||
+          (q.notes && q.notes.toLowerCase().includes(term)) ||
+          q.items.some((item) => item.description.toLowerCase().includes(term))
 
-      return matchesStatus && matchesSearch
-    })
+        return matchesStatus && matchesSearch
+      })
+      .sort((a, b) => {
+        if (highlightedId) {
+          if (a.id === highlightedId && b.id !== highlightedId) return -1
+          if (b.id === highlightedId && a.id !== highlightedId) return 1
+        }
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      })
   }, [portalData, statusFilter, searchTerm])
 
   const toggleExpand = (id: string) => {

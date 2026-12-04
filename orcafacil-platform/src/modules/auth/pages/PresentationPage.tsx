@@ -40,6 +40,7 @@ import {
 } from '@modules/companies/services/access-plan.service'
 import { BrandLogo } from '@shared/components/BrandLogo'
 import { FloatingWhatsAppButton } from '@shared/components/FloatingWhatsAppButton'
+import { systemSettingsService } from '@shared/services/system-settings.service'
 import { DirectGestDashboardMockup } from '../components/DirectGestDashboardMockup'
 import { Button } from '@shared/components/ui/Button'
 import { formatCurrency } from '@shared/utils/monetary'
@@ -248,6 +249,11 @@ export function PresentationPage() {
         setPlans(loadedPlans)
       }
     })
+    void systemSettingsService.getSitePlanSignupSettings().then((res) => {
+      if (isMounted && res.success && res.data) {
+        setSitePlanSignupEnabled(res.data.enabled)
+      }
+    })
 
     const unsubscribe = accessPlanService.subscribeToPlansUpdates((freshPlans) => {
       if (isMounted) {
@@ -295,8 +301,18 @@ export function PresentationPage() {
 
   const [detailsPlan, setDetailsPlan] = useState<AccessPlan | null>(null)
   const [pinnedModulesPlanId, setPinnedModulesPlanId] = useState<string | null>(null)
+  const [sitePlanSignupEnabled, setSitePlanSignupEnabled] = useState<boolean>(() =>
+    systemSettingsService.getLocalSitePlanSignupEnabled(),
+  )
+  const [unavailablePurchasePlan, setUnavailablePurchasePlan] = useState<AccessPlan | null>(null)
+  const [isPurchaseUnavailableOpen, setIsPurchaseUnavailableOpen] = useState(false)
 
   const handleChoosePlan = (plan?: AccessPlan) => {
+    if (!sitePlanSignupEnabled) {
+      setUnavailablePurchasePlan(plan ?? null)
+      setIsPurchaseUnavailableOpen(true)
+      return
+    }
     if (plan) {
       navigate(`/cadastrar-empresa?plano=${getPlanSlug(plan)}`)
     } else {
@@ -1865,6 +1881,86 @@ export function PresentationPage() {
             </div>
           )
         })()}
+
+      {/* Modal de Aviso: Compra Online ainda não disponível -> WhatsApp de Vendas */}
+      {isPurchaseUnavailableOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          onClick={() => setIsPurchaseUnavailableOpen(false)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between bg-[#0F294A] px-6 py-4 text-white">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5820D] text-white shadow-sm">
+                  <MessageCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold tracking-tight">
+                    Contratação pelo WhatsApp
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    {unavailablePurchasePlan
+                      ? `Plano selecionado: ${unavailablePurchasePlan.name}`
+                      : 'Atendimento comercial direto'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPurchaseUnavailableOpen(false)}
+                aria-label="Fechar aviso"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-950 leading-relaxed">
+                <p className="font-bold text-amber-900">
+                  A compra online ainda não está disponível no momento.
+                </p>
+                <p className="mt-1.5 text-xs text-amber-800">
+                  Para contratar{' '}
+                  {unavailablePurchasePlan ? (
+                    <strong>o Plano {unavailablePurchasePlan.name}</strong>
+                  ) : (
+                    'seu plano'
+                  )}{' '}
+                  e liberar o seu acesso com <strong>1 mês grátis</strong>, entre em contato com a
+                  nossa equipe pelo <strong>WhatsApp de Vendas</strong>.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-1">
+                <a
+                  href={`https://wa.me/5531986848490?text=${encodeURIComponent(
+                    unavailablePurchasePlan
+                      ? `Olá! Tenho interesse em contratar o Plano ${unavailablePurchasePlan.name} do Direct Gest — Sistema de Gestão. Gostaria de falar com o setor de vendas.`
+                      : 'Olá! Tenho interesse em contratar um plano do Direct Gest — Sistema de Gestão. Gostaria de falar com o setor de vendas.',
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Falar no WhatsApp de Vendas</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setIsPurchaseUnavailableOpen(false)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-600 transition cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Adesão ao Plano com 1 Mês de Teste Grátis */}
       <PlanTrialSignupModal

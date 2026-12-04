@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { supabase } from '@app/config/supabase'
 import { env } from '@app/config/env'
 import { logger } from '@shared/lib/logger'
+import { dispatchPlanInvalidation, swrCache } from '@shared/lib/swr-cache'
 import { organizationService } from '@modules/organizations/services/organization.service'
 import { isSystemOwner, registerSystemOwnerEmail } from '@shared/utils/system-owner'
 import type { DashboardModuleCode, ServiceResult, UUID } from '@shared/types/common'
@@ -755,6 +756,9 @@ export const companyManagementService = {
         }
       }
 
+      swrCache.clear()
+      dispatchPlanInvalidation({ organizationId: companyId, reason: 'company-updated' })
+
       return { success: true, data: undefined }
     } catch (err) {
       logger.error('Exceção ao atualizar dados da empresa', err)
@@ -1132,6 +1136,9 @@ export const companyManagementService = {
           }
         }
       }
+
+      swrCache.clear()
+      dispatchPlanInvalidation({ organizationId: companyId, reason: 'company-modules-updated' })
 
       return { success: true, data: undefined }
     } catch (err) {

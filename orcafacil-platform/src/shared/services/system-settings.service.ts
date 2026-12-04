@@ -3,10 +3,17 @@ import { logger } from '@shared/lib/logger'
 import type { ServiceResult } from '@shared/types/common'
 
 const INACTIVITY_STORAGE_KEY = 'jb_inactivity_timeout_minutes'
+const SITE_PLAN_SIGNUP_STORAGE_KEY = 'jb_site_plan_signup_enabled'
 export const DEFAULT_INACTIVITY_MINUTES = 2
 
 export interface InactivitySettings {
   timeoutMinutes: number
+  updatedAt: string
+  updatedBy?: string | null
+}
+
+export interface SitePlanSignupSettings {
+  enabled: boolean
   updatedAt: string
   updatedBy?: string | null
 }
@@ -149,6 +156,126 @@ export const systemSettingsService = {
           timeoutMinutes: cleanMinutes,
           updatedAt: now,
         },
+      }
+    }
+  },
+
+  /**
+   * Retorna o valor em cache local da flag de cadastro/compra online de planos no site (padrão: false).
+   */
+  getLocalSitePlanSignupEnabled(): boolean {
+    try {
+      const stored = localStorage.getItem(SITE_PLAN_SIGNUP_STORAGE_KEY)
+      if (stored === 'true') return true
+      if (stored === 'false') return false
+    } catch {
+      // ignore
+    }
+    return false
+  },
+
+  /**
+   * Consulta no Supabase se o cadastro/compra online de planos no site está habilitado.
+   */
+  async getSitePlanSignupSettings(): Promise<ServiceResult<SitePlanSignupSettings>> {
+    try {
+      const { data, error } = await supabase
+        .from('system_settings')
+        .select('*')
+        .eq('key', 'site_plan_signup')
+        .maybeSingle()
+
+      if (error || !data) {
+        return {
+          success: true,
+          data: {
+            enabled: this.getLocalSitePlanSignupEnabled(),
+            updatedAt: new Date().toISOString(),
+          },
+        }
+      }
+
+      const val = data.value as { enabled?: boolean } | null
+      const enabled = Boolean(val?.enabled)
+
+      try {
+        localStorage.setItem(SITE_PLAN_SIGNUP_STORAGE_KEY, String(enabled))
+      } catch {
+        // ignore
+      }
+
+      return {
+        success: true,
+        data: {
+          enabled,
+          updatedAt: data.updated_at || new Date().toISOString(),
+          updatedBy: data.updated_by || null,
+        },
+      }
+    } catch (err: any) {
+      logger.warn('Falha ao obter configuração de cadastro de planos no site', {
+        error: String(err),
+      })
+      return {
+        success: true,
+        data: {
+          enabled: this.getLocalSitePlanSignupEnabled(),
+          updatedAt: new Date().toISOString(),
+        },
+      }
+    }
+  },
+
+  /**
+   * Habilita ou desabilita o cadastro/compra online de planos no site (apenas Superadmin).
+   */
+  async setSitePlanSignupEnabled(
+    enabled: boolean,
+    userId?: string,
+  ): Promise<ServiceResult<SitePlanSignupSettings>> {
+    const now = new Date().toISOString()
+
+    try {
+      localStorage.setItem(SITE_PLAN_SIGNUP_STORAGE_KEY, String(enabled))
+    } catch {
+      // ignore
+    }
+
+    try {
+      const payload: any = {
+        key: 'site_plan_signup',
+        value: {
+          enabled,
+          updated_at: now,
+        },
+        updated_at: now,
+      }
+      if (userId) {
+        payload.updated_by = userId
+      }
+
+      const { error } = await supabase.from('system_settings').upsert(payload)
+      if (error) {
+        logger.error('Erro ao salvar site_plan_signup no Supabase', error)
+        return {
+          success: false,
+          error: 'Não foi possível salvar a configuração no banco de dados.',
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          enabled,
+          updatedAt: now,
+          updatedBy: userId || null,
+        },
+      }
+    } catch (err: any) {
+      logger.error('Exceção ao salvar site_plan_signup no Supabase', err)
+      return {
+        success: false,
+        error: 'Erro inesperado ao salvar a configuração.',
       }
     }
   },

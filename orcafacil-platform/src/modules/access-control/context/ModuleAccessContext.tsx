@@ -180,13 +180,54 @@ export function ModuleAccessProvider({ children }: { children: ReactNode }) {
       }
       void loadAccess({ force: true })
     }
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'hidden') return
+      void loadAccess()
+    }
     window.addEventListener(PLAN_INVALIDATION_EVENT, handleInvalidate)
     window.addEventListener('organization-billing-updated', handleInvalidate)
+    window.addEventListener('focus', handleFocusOrVisible)
+    document.addEventListener('visibilitychange', handleFocusOrVisible)
+
+    // Escuta em tempo real alterações de módulos/plano da organização atual no Supabase
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null
+    if (user?.id && currentOrganization?.id) {
+      let debounceTimer: number | null = null
+      const scheduleForceReload = () => {
+        if (debounceTimer !== null) {
+          window.clearTimeout(debounceTimer)
+        }
+        debounceTimer = window.setTimeout(() => {
+          swrCache.invalidateByPrefix(`u:${user.id}:`)
+          void loadAccess({ force: true })
+        }, 250)
+      }
+
+      realtimeChannel = supabase
+        .channel(`org-dashboard-modules:${currentOrganization.id}:${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'organization_dashboard_modules',
+            filter: `organization_id=eq.${currentOrganization.id}`,
+          },
+          scheduleForceReload,
+        )
+        .subscribe()
+    }
+
     return () => {
       window.removeEventListener(PLAN_INVALIDATION_EVENT, handleInvalidate)
       window.removeEventListener('organization-billing-updated', handleInvalidate)
+      window.removeEventListener('focus', handleFocusOrVisible)
+      document.removeEventListener('visibilitychange', handleFocusOrVisible)
+      if (realtimeChannel) {
+        void supabase.removeChannel(realtimeChannel)
+      }
     }
-  }, [user?.id, loadAccess])
+  }, [user?.id, currentOrganization?.id, loadAccess])
 
   /**
    * Avalia se a organização atual e o usuário específico têm acesso ativo a determinado módulo.
