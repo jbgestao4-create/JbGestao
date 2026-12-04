@@ -45,6 +45,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
   const [isImporting, setIsImporting] = useState(false)
   const [importResult, setImportResult] = useState<InvoiceImportResult | null>(null)
   const [customMargin, setCustomMargin] = useState('')
+  const [itemMargins, setItemMargins] = useState<Record<string, string>>({})
   const [isDragging, setIsDragging] = useState(false)
 
   if (!open) return null
@@ -57,6 +58,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     setIsImporting(false)
     setImportResult(null)
     setCustomMargin('')
+    setItemMargins({})
     setIsDragging(false)
   }
 
@@ -105,30 +107,43 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
       }
 
       let nextNewCode = baseCode
-      setParsedData({
-        ...data,
-        items: data.items.map((item) => {
-          const matched = findMatchingInventoryItem(item, existingItems)
-          if (matched) {
-            const existingSalePrice = Number(matched.unitPrice) || 0
-            const hasSale = existingSalePrice > 0
-            return {
-              ...item,
-              code: matched.sku || String(baseCode),
-              existingItemId: matched.id,
-              existingQuantity: Number(matched.quantityOnHand) || 0,
-              salePrice: hasSale ? existingSalePrice : item.salePrice,
-              isPendingInfo: !hasSale,
-              pendingFields: hasSale ? [] : ['Preço de venda'],
-            }
+      const initialMargins: Record<string, string> = {}
+      const mappedItems = data.items.map((item) => {
+        const matched = findMatchingInventoryItem(item, existingItems)
+        if (matched) {
+          const existingSalePrice = Number(matched.unitPrice) || 0
+          const hasSale = existingSalePrice > 0
+          const effectiveSale = hasSale ? existingSalePrice : item.salePrice
+          if (effectiveSale > 0 && item.unitCost > 0) {
+            const pct = Math.round(((effectiveSale - item.unitCost) / item.unitCost) * 10000) / 100
+            initialMargins[item.id] = String(pct)
           }
-          const assignedCode = String(nextNewCode)
-          nextNewCode++
           return {
             ...item,
-            code: assignedCode,
+            code: matched.sku || String(baseCode),
+            existingItemId: matched.id,
+            existingQuantity: Number(matched.quantityOnHand) || 0,
+            salePrice: effectiveSale,
+            isPendingInfo: !hasSale,
+            pendingFields: hasSale ? [] : ['Preço de venda'],
           }
-        }),
+        }
+        const assignedCode = String(nextNewCode)
+        nextNewCode++
+        if (item.salePrice > 0 && item.unitCost > 0) {
+          const pct = Math.round(((item.salePrice - item.unitCost) / item.unitCost) * 10000) / 100
+          initialMargins[item.id] = String(pct)
+        }
+        return {
+          ...item,
+          code: assignedCode,
+        }
+      })
+
+      setItemMargins(initialMargins)
+      setParsedData({
+        ...data,
+        items: mappedItems,
       })
     } catch (err) {
       setParseError(
@@ -139,6 +154,49 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     } finally {
       setIsParsing(false)
     }
+  }
+
+  const handleItemNameChange = (index: number, newName: string) => {
+    if (!parsedData) return
+    const updatedItems = [...parsedData.items]
+    updatedItems[index] = {
+      ...updatedItems[index],
+      name: newName,
+    }
+    setParsedData({ ...parsedData, items: updatedItems })
+  }
+
+  const handleItemMarginChange = (index: number, rawValue: string) => {
+    if (!parsedData) return
+    const item = parsedData.items[index]
+    setItemMargins((prev) => ({ ...prev, [item.id]: rawValue }))
+
+    const cleaned = rawValue.replace(',', '.').trim()
+    if (cleaned === '') {
+      const updatedItems = [...parsedData.items]
+      updatedItems[index] = {
+        ...item,
+        salePrice: 0,
+        isPendingInfo: true,
+        pendingFields: ['Preço de venda'],
+      }
+      setParsedData({ ...parsedData, items: updatedItems })
+      return
+    }
+
+    const marginPercent = parseFloat(cleaned)
+    if (isNaN(marginPercent) || marginPercent < 0) return
+
+    const calculatedPrice = Math.round(item.unitCost * (1 + marginPercent / 100) * 100) / 100
+    const isCompleted = calculatedPrice > 0
+    const updatedItems = [...parsedData.items]
+    updatedItems[index] = {
+      ...item,
+      salePrice: calculatedPrice,
+      isPendingInfo: !isCompleted,
+      pendingFields: isCompleted ? [] : ['Preço de venda'],
+    }
+    setParsedData({ ...parsedData, items: updatedItems })
   }
 
   const handleItemSalePriceChange = (index: number, newPrice: number) => {
@@ -153,11 +211,20 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
       pendingFields: isCompleted ? [] : ['Preço de venda'],
     }
     setParsedData({ ...parsedData, items: updatedItems })
+
+    if (newPrice > 0 && item.unitCost > 0) {
+      const pct = Math.round(((newPrice - item.unitCost) / item.unitCost) * 10000) / 100
+      setItemMargins((prev) => ({ ...prev, [item.id]: pct >= 0 ? String(pct) : '' }))
+    } else {
+      setItemMargins((prev) => ({ ...prev, [item.id]: '' }))
+    }
   }
 
   const handleApplyMarginToAll = (marginPercent: number) => {
     if (!parsedData) return
+    const nextMargins: Record<string, string> = {}
     const updatedItems = parsedData.items.map((item) => {
+      nextMargins[item.id] = String(marginPercent)
       const price = Math.round(item.unitCost * (1 + marginPercent / 100) * 100) / 100
       const isCompleted = price > 0
       return {
@@ -167,12 +234,14 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
         pendingFields: isCompleted ? [] : ['Preço de venda'],
       }
     })
+    setItemMargins(nextMargins)
     setParsedData({ ...parsedData, items: updatedItems })
   }
 
   const handleClearAllSalePrices = () => {
     if (!parsedData) return
     setCustomMargin('')
+    setItemMargins({})
     const updatedItems = parsedData.items.map((item) => ({
       ...item,
       salePrice: 0,
@@ -212,7 +281,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative flex max-h-[92vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-gray-100">
+      <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-gray-100">
         {/* Cabeçalho do Modal */}
         <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50/75 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -473,10 +542,11 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                   <thead className="bg-gray-50 text-[11px] uppercase font-bold text-gray-500 border-b border-gray-200">
                     <tr>
                       <th className="px-3 py-2.5">ID</th>
-                      <th className="px-3 py-2.5">Descrição do Material</th>
+                      <th className="px-3 py-2.5 min-w-[240px]">Descrição do Material</th>
                       <th className="px-3 py-2.5">Unid.</th>
                       <th className="px-3 py-2.5 text-right">Qtd</th>
                       <th className="px-3 py-2.5 text-right">Custo (R$)</th>
+                      <th className="px-3 py-2.5 text-right w-28">Lucro (%)</th>
                       <th className="px-3 py-2.5 text-right w-36">Preço Venda (R$)</th>
                       <th className="px-3 py-2.5 text-center">Status</th>
                     </tr>
@@ -484,13 +554,20 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                   <tbody className="divide-y divide-gray-100 bg-white">
                     {parsedData.items.map((item, idx) => (
                       <tr key={item.id} className="hover:bg-gray-50/75 transition">
-                        <td className="px-3 py-2 font-mono font-bold text-blue-700">
+                        <td className="px-3 py-2 font-mono font-bold text-blue-700 whitespace-nowrap">
                           #{item.code || idx + 1}
                         </td>
-                        <td className="px-3 py-2 font-medium text-gray-900 max-w-xs">
-                          <div>{item.name}</div>
+                        <td className="px-3 py-2 font-medium text-gray-900 min-w-[240px]">
+                          <input
+                            type="text"
+                            value={item.name}
+                            onChange={(e) => handleItemNameChange(idx, e.target.value)}
+                            aria-label={`Descrição do material ${idx + 1}`}
+                            placeholder="Descrição do material"
+                            className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          />
                           {item.invoiceProductCode && (
-                            <div className="text-[10px] font-mono text-gray-500 mt-0.5">
+                            <div className="text-[10px] font-mono text-gray-500 mt-1">
                               Cód. da Nota: {item.invoiceProductCode}
                             </div>
                           )}
@@ -509,8 +586,25 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                         <td className="px-3 py-2 text-right font-semibold text-gray-900">
                           {item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-600 font-mono">
+                        <td className="px-3 py-2 text-right text-gray-600 font-mono whitespace-nowrap">
                           {item.unitCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="relative inline-flex items-center">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              value={itemMargins[item.id] ?? ''}
+                              placeholder="0"
+                              aria-label={`Porcentagem de lucro de ${item.name}`}
+                              onChange={(e) => handleItemMarginChange(idx, e.target.value)}
+                              className="w-24 rounded-lg border border-emerald-300 bg-emerald-50/40 pl-2 pr-6 py-1 text-right text-xs font-semibold text-emerald-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                            />
+                            <span className="pointer-events-none absolute right-2 text-[11px] font-bold text-emerald-700">
+                              %
+                            </span>
+                          </div>
                         </td>
                         <td className="px-3 py-2 text-right">
                           <input
