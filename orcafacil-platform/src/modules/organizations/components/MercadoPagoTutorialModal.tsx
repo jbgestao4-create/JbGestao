@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import {
   X,
   BookOpen,
@@ -17,7 +17,6 @@ import {
   Key,
   Webhook,
   ClipboardCheck,
-  Sparkles,
   CheckSquare,
   Square,
   Lock,
@@ -40,7 +39,7 @@ const STEP_SUMMARIES = [
   { number: 5, shortTitle: 'Public Key', icon: ShieldCheck },
   { number: 6, shortTitle: 'Configurar Webhook', icon: Webhook },
   { number: 7, shortTitle: 'Conferir dados', icon: ClipboardCheck },
-  { number: 8, shortTitle: 'Finalização', icon: Sparkles },
+  { number: 8, shortTitle: 'Finalização', icon: CheckCircle2 },
 ]
 
 const CHECKLIST_ITEMS = [

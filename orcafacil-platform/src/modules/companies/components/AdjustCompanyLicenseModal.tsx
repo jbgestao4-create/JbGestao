@@ -6,7 +6,6 @@ import {
   Minus,
   AlertCircle,
   X,
-  Sparkles,
   ShieldCheck,
   ShieldAlert,
   Ban,
@@ -352,7 +351,7 @@ function AdjustCompanyLicenseContent({
                     : 'text-blue-700 dark:text-blue-400'
               }`}
             >
-              <Sparkles className="h-4 w-4" />
+              <CalendarClock className="h-4 w-4" />
               <span>
                 {actionType === 'reset_block'
                   ? 'Efeito Imediato do Bloqueio:'

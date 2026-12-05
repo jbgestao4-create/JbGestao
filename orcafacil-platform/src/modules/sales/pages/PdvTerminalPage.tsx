@@ -17,6 +17,10 @@ import {
   type SaleDetail,
 } from '../services/sales.service'
 import { SaleReceiptModal } from '../components/SaleReceiptModal'
+import {
+  CardFeeCheckoutPanel,
+  type CardFeeCheckoutSelection,
+} from '../components/CardFeeCheckoutPanel'
 import { pdvSound } from '../utils/pdv-sound'
 import type { InventoryItem } from '@shared/types/common'
 import {
@@ -128,6 +132,7 @@ export function PdvTerminalPage() {
   const [amountReceivedInput, setAmountReceivedInput] = useState('')
   const [isSubmittingSale, setIsSubmittingSale] = useState(false)
   const [saleError, setSaleError] = useState<string | null>(null)
+  const [cardFeeSelection, setCardFeeSelection] = useState<CardFeeCheckoutSelection | null>(null)
 
   // Fechamento de Caixa (Tecla 9)
   const [showCloseModal, setShowCloseModal] = useState(false)
@@ -962,13 +967,48 @@ export function PdvTerminalPage() {
       return
     }
 
-    setIsSubmittingSale(true)
-    setSaleError(null)
-
     const finalMethod: PaymentMethod =
       selectedPaymentMethod === 'credit_card' && cardType === 'debit'
         ? 'debit_card'
         : selectedPaymentMethod
+
+    const activeCardSelection =
+      finalMethod === 'credit_card' || finalMethod === 'debit_card'
+        ? (cardFeeSelection ?? undefined)
+        : undefined
+
+    await executeConfirmSale(finalMethod, activeCardSelection)
+  }
+
+  const executeConfirmSale = async (
+    finalMethod: PaymentMethod,
+    cardSelection?: CardFeeCheckoutSelection,
+  ) => {
+    if (!currentOrganization || !session || cart.length === 0 || isSubmittingSale) return
+
+    setIsSubmittingSale(true)
+    setSaleError(null)
+
+    const cardFee =
+      cardSelection?.simulation && cardSelection?.fee
+        ? {
+            feeId: cardSelection.fee.id,
+            operatorId: cardSelection.operatorId,
+            operatorName: cardSelection.operatorName,
+            brand: cardSelection.brand,
+            modality: cardSelection.modality,
+            installments: cardSelection.installments,
+            percentageFee: cardSelection.fee.percentageFee,
+            fixedFee: cardSelection.fee.fixedFee,
+            settlementTerm: cardSelection.fee.settlementTerm,
+            settlementDays: cardSelection.fee.settlementDays,
+            feePassThroughMode: cardSelection.passThroughMode,
+            grossAmount: cardSelection.simulation.baseSaleAmount,
+            chargedAmount: cardSelection.simulation.chargedAmount,
+            feeAmount: cardSelection.simulation.totalFeeAmount,
+            netAmount: cardSelection.simulation.netAmount,
+          }
+        : undefined
 
     let saleDetailData: SaleDetail | null = null
     let saleNumberStr = ''
@@ -1000,6 +1040,7 @@ export function PdvTerminalPage() {
         operatorId: user?.id,
         operatorName: session?.operatorName ?? undefined,
         sellerName: session?.operatorName || profile?.displayName || user?.email?.split('@')[0] || 'Operador',
+        cardFee,
       })
 
       if (res.success) {
@@ -2366,17 +2407,14 @@ export function PdvTerminalPage() {
                 </div>
               )}
 
-              {/* DETALHE CARTÃO CONFIRMADO */}
-              {(selectedPaymentMethod === 'credit_card' || selectedPaymentMethod === 'debit_card') && !showCardTypeSelection && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-center space-y-1">
-                  <Receipt className="h-12 w-12 text-blue-500 dark:text-blue-400 mx-auto" />
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                    Cartão de {cardType === 'credit' ? 'Crédito' : 'Débito'}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Insira ou aproxime o cartão na maquininha de pagamento.
-                  </p>
-                </div>
+              {/* DETALHE CARTÃO CONFIRMADO: SELEÇÃO DE OPERADORA, BANDEIRA, PARCELAS E CÁLCULO DE TAXA */}
+              {(selectedPaymentMethod === 'credit_card' || selectedPaymentMethod === 'debit_card') && !showCardTypeSelection && currentOrganization && (
+                <CardFeeCheckoutPanel
+                  organizationId={currentOrganization.id}
+                  paymentMethod={cardType === 'debit' ? 'debit_card' : 'credit_card'}
+                  saleAmount={Number(grandTotal)}
+                  onChange={setCardFeeSelection}
+                />
               )}
 
               {/* AVISO DE BOAS PRÁTICAS BANCÁRIAS E FISCAIS (MOD-01) */}

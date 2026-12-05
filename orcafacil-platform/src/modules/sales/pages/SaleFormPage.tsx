@@ -43,6 +43,10 @@ import {
   PAYMENT_METHOD_LABELS,
 } from '../services/sales.service'
 import { SaleReceiptModal } from '../components/SaleReceiptModal'
+import {
+  CardFeeCheckoutPanel,
+  type CardFeeCheckoutSelection,
+} from '../components/CardFeeCheckoutPanel'
 import { serviceService, type ServiceListItem } from '@modules/services/services/service.service'
 import { serviceOrderService } from '@modules/service-orders/services/service-order.service'
 import type { ServiceOrderDetail } from '@modules/service-orders/domain/service-order'
@@ -110,6 +114,7 @@ export function SaleFormPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('money')
   const [emitFiscalNow, setEmitFiscalNow] = useState(false)
   const [notes, setNotes] = useState('')
+  const [cardFeeSelection, setCardFeeSelection] = useState<CardFeeCheckoutSelection | null>(null)
 
   // Somente exibe "Emitir NFC-e imediatamente" se a organização estiver com o plano
   // "Completo com emissão de NF-e e NFC-e" (ID '00000000-0000-4000-8000-000000000004')
@@ -624,8 +629,40 @@ export function SaleFormPage() {
       return
     }
 
+    const activeCardSelection =
+      paymentMethod === 'credit_card' || paymentMethod === 'debit_card'
+        ? (cardFeeSelection ?? undefined)
+        : undefined
+
+    await executeFinalizeSale(activeCardSelection)
+  }
+
+  const executeFinalizeSale = async (cardSelection?: CardFeeCheckoutSelection) => {
+    if (!currentOrganization) return
+
     setIsSubmitting(true)
     setError(null)
+
+    const cardFee =
+      cardSelection?.simulation && cardSelection?.fee
+        ? {
+            feeId: cardSelection.fee.id,
+            operatorId: cardSelection.operatorId,
+            operatorName: cardSelection.operatorName,
+            brand: cardSelection.brand,
+            modality: cardSelection.modality,
+            installments: cardSelection.installments,
+            percentageFee: cardSelection.fee.percentageFee,
+            fixedFee: cardSelection.fee.fixedFee,
+            settlementTerm: cardSelection.fee.settlementTerm,
+            settlementDays: cardSelection.fee.settlementDays,
+            feePassThroughMode: cardSelection.passThroughMode,
+            grossAmount: cardSelection.simulation.baseSaleAmount,
+            chargedAmount: cardSelection.simulation.chargedAmount,
+            feeAmount: cardSelection.simulation.totalFeeAmount,
+            netAmount: cardSelection.simulation.netAmount,
+          }
+        : undefined
 
     const params = {
       customerId: isConsumidorFinal ? undefined : selectedCustomerId || undefined,
@@ -654,6 +691,7 @@ export function SaleFormPage() {
       originQuoteCreatorName: originQuote?.creatorName || undefined,
       originServiceOrderId: originServiceOrder?.id,
       originServiceOrderNumber: originServiceOrder?.orderNumber,
+      cardFee,
     }
 
     const res = await salesService.createSale(currentOrganization.id, params)
@@ -1317,6 +1355,16 @@ export function SaleFormPage() {
                   )}
                 </div>
               </div>
+
+              {(paymentMethod === 'credit_card' || paymentMethod === 'debit_card') &&
+                currentOrganization && (
+                  <CardFeeCheckoutPanel
+                    organizationId={currentOrganization.id}
+                    paymentMethod={paymentMethod}
+                    saleAmount={Number(total)}
+                    onChange={setCardFeeSelection}
+                  />
+                )}
 
               {/* Opção Fiscal — Exclusiva para o plano "Completo com emissão de NF-e e NFC-e" */}
               {hasFullFiscalAccessPlan && (

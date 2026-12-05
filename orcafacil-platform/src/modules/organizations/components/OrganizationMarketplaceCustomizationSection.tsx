@@ -11,7 +11,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Sparkles,
   Phone,
   Mail,
   Clock,
@@ -290,7 +289,6 @@ export function OrganizationMarketplaceCustomizationSection({
                 Customizar Marketplace da Empresa
               </h2>
               <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 dark:bg-purple-900/50 px-2.5 py-0.5 text-xs font-semibold text-purple-700 dark:text-purple-300">
-                <Sparkles className="w-3 h-3" />
                 Tela /marketplace
               </span>
             </div>
@@ -869,7 +867,6 @@ export function OrganizationMarketplaceCustomizationSection({
                             color: activeColor,
                           }}
                         >
-                          <Sparkles className="w-3 h-3" />
                           {previewBannerBadge}
                         </span>
                         <h4 className="text-base font-extrabold leading-snug text-gray-900">
@@ -889,7 +886,6 @@ export function OrganizationMarketplaceCustomizationSection({
                     >
                       <div className="relative z-10 space-y-2">
                         <span className="inline-flex items-center gap-1 rounded-full bg-white/15 backdrop-blur-xs px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                          <Sparkles className="w-3 h-3" />
                           {previewBannerBadge}
                         </span>
                         <h4 className="text-base font-extrabold leading-snug">

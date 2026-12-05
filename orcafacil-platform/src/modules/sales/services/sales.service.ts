@@ -16,6 +16,12 @@ import {
   calculateSubtotal,
   calculateTotal,
 } from '@shared/utils/monetary'
+import { cardFeesService } from '@modules/organizations/services/card-fees.service'
+import type {
+  CardBrand,
+  CardModality,
+  FeePassThroughMode,
+} from '@modules/organizations/domain/card-fees'
 
 export type PaymentMethod =
   | 'money'
@@ -47,6 +53,24 @@ export interface FiscalInvoiceData {
   taxEnvironment: 'homologacao' | 'producao'
 }
 
+export interface SaleCardFeeMetadata {
+  feeId: string | null
+  operatorId: string | null
+  operatorName: string
+  brand: CardBrand
+  modality: CardModality
+  installments: number
+  percentageFee: string
+  fixedFee: string
+  settlementTerm: string
+  settlementDays: number
+  feePassThroughMode: FeePassThroughMode
+  grossAmount: string
+  chargedAmount: string
+  feeAmount: string
+  netAmount: string
+}
+
 export interface SaleMetadata {
   isSale?: boolean
   isPdv?: boolean
@@ -66,6 +90,7 @@ export interface SaleMetadata {
   originQuoteCreatorName?: string
   originServiceOrderId?: string
   originServiceOrderNumber?: string
+  cardFee?: SaleCardFeeMetadata
 }
 
 export interface SaleItemInput {
@@ -100,6 +125,7 @@ export interface CreateSaleParams {
   originQuoteCreatorName?: string
   originServiceOrderId?: string
   originServiceOrderNumber?: string
+  cardFee?: SaleCardFeeMetadata
 }
 
 export interface SaleListItem {
@@ -774,6 +800,7 @@ export const salesService = {
         originQuoteCreatorName: resolvedOriginQuoteCreatorName,
         originServiceOrderId: resolvedOriginServiceOrderId,
         originServiceOrderNumber: resolvedOriginServiceOrderNumber,
+        cardFee: params.cardFee,
       }
 
       const fullNotes = encodeSaleNotes(metadata, params.notes)
@@ -987,6 +1014,33 @@ export const salesService = {
       void cashService.createQuoteReceivable(organizationId, saleId).catch((cashErr) => {
         logger.warn('Não foi possível registrar o recebível de caixa para a venda', cashErr)
       })
+
+      // 5b. Preserva o snapshot imutável das taxas de cartão aplicadas na venda
+      if (params.cardFee) {
+        void cardFeesService
+          .recordSaleCardFeeSnapshot({
+            organizationId,
+            saleId,
+            feeId: params.cardFee.feeId,
+            operatorId: params.cardFee.operatorId,
+            operatorName: params.cardFee.operatorName,
+            brand: params.cardFee.brand,
+            modality: params.cardFee.modality,
+            installments: params.cardFee.installments,
+            percentageFee: params.cardFee.percentageFee,
+            fixedFee: params.cardFee.fixedFee,
+            settlementTerm: params.cardFee.settlementTerm,
+            settlementDays: params.cardFee.settlementDays,
+            feePassThroughMode: params.cardFee.feePassThroughMode,
+            grossAmount: params.cardFee.grossAmount,
+            chargedAmount: params.cardFee.chargedAmount,
+            feeAmount: params.cardFee.feeAmount,
+            netAmount: params.cardFee.netAmount,
+          })
+          .catch((snapErr) => {
+            logger.warn('Falha ao gravar snapshot de taxa de cartão na venda', snapErr)
+          })
+      }
 
       // 6. Registra automaticamente a receita na Sessão de Caixa aberta resolvida (PDV ou Caixa Geral)
       if (resolvedSessionId) {

@@ -18,10 +18,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   Barcode,
+  Check,
   CheckCircle2,
+  Copy,
   Image as ImageIcon,
   Package,
   Plus,
+  Printer,
   ShoppingBag,
   ShoppingCart,
   Store,
@@ -33,7 +36,13 @@ import {
 } from 'lucide-react'
 import { inventoryService, type InventoryItemParams } from '../services/inventory.service'
 import { warehouseService, type Warehouse as WarehouseOption } from '../services/warehouse.service'
-import { getSalesIndicators, isValidBarcode } from '../domain/product-identification'
+import {
+  getBarcodeValidationError,
+  getSalesIndicators,
+} from '../domain/product-identification'
+import { isCode128Encodable } from '../domain/barcode'
+import { BarcodeSvg } from '../components/BarcodeSvg'
+import { BarcodePrintLabelModal } from '../components/BarcodePrintLabelModal'
 import { calculateMarginPercent, calculateSalePrice } from '../domain/pricing'
 import {
   clearInventoryDraft,
@@ -236,6 +245,9 @@ export function InventoryFormPage() {
     ...EMPTY_FORM,
   }))
   const [barcodeUnavailable, setBarcodeUnavailable] = useState(false)
+  const [isGeneratingBarcode, setIsGeneratingBarcode] = useState(false)
+  const [barcodeCopied, setBarcodeCopied] = useState(false)
+  const [isBarcodePrintOpen, setIsBarcodePrintOpen] = useState(false)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [availableCategories, setAvailableCategories] = useState<string[]>([])
   const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false)
@@ -616,6 +628,44 @@ export function InventoryFormPage() {
     setWarehouseError('')
   }
 
+  const handleGenerateBarcode = async () => {
+    if (!currentOrganization) return
+    setIsGeneratingBarcode(true)
+    try {
+      const result = await inventoryService.generateUniqueBarcode(currentOrganization.id)
+      if (!result.success) {
+        setFieldErrors((prev) => ({ ...prev, barcode: result.error }))
+        return
+      }
+      setBarcodeUnavailable(false)
+      setFieldErrors((prev) => {
+        const next = { ...prev }
+        delete next.barcode
+        return next
+      })
+      updateForm('barcode', result.data)
+    } finally {
+      setIsGeneratingBarcode(false)
+    }
+  }
+
+  const handleCopyBarcode = async () => {
+    const code = form.barcode.trim()
+    if (!code) return
+    try {
+      await navigator.clipboard.writeText(code)
+      setBarcodeCopied(true)
+      window.setTimeout(() => {
+        setBarcodeCopied(false)
+      }, 2000)
+    } catch (error) {
+      logger.warn(
+        'Não foi possível copiar o código de barras para a área de transferência.',
+        error instanceof Error ? { error: error.message } : undefined,
+      )
+    }
+  }
+
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!currentOrganization) {
@@ -658,10 +708,14 @@ export function InventoryFormPage() {
       nextFieldErrors.unitPrice = msg
       issues.push({ label: 'Preço de venda', message: msg, fieldId: 'inventory-sale-price' })
     }
-    if (!isValidBarcode(submittedForm.barcode)) {
-      const msg = 'EAN-8, UPC e EAN-13 precisam ter dígito verificador válido.'
-      nextFieldErrors.barcode = msg
-      issues.push({ label: 'Código de barras', message: msg, fieldId: 'inventory-barcode' })
+    const barcodeValidationError = getBarcodeValidationError(submittedForm.barcode)
+    if (barcodeValidationError) {
+      nextFieldErrors.barcode = barcodeValidationError
+      issues.push({
+        label: 'Código de barras',
+        message: barcodeValidationError,
+        fieldId: 'inventory-barcode',
+      })
     }
 
     const nonNegativeChecks: Array<{
@@ -750,6 +804,35 @@ export function InventoryFormPage() {
     setFieldErrors({})
     setMissingFields([])
     try {
+      const normalizedBarcode = submittedForm.barcode.trim()
+      if (normalizedBarcode) {
+        const availability = await inventoryService.isBarcodeAvailable(
+          currentOrganization.id,
+          normalizedBarcode,
+          isEditing ? inventoryItemId : undefined,
+        )
+        if (!availability.success) {
+          setFormError(availability.error)
+          return
+        }
+        if (!availability.data) {
+          const duplicateMsg = 'Já existe um produto com esse código de barras cadastrado.'
+          setFieldErrors({ barcode: duplicateMsg })
+          setMissingFields([
+            { label: 'Código de barras', message: duplicateMsg, fieldId: 'inventory-barcode' },
+          ])
+          setFormError('Para concluir o cadastro, corrija o código de barras duplicado:')
+          requestAnimationFrame(() => {
+            const target = document.getElementById('inventory-barcode')
+            if (target) {
+              target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              target.focus({ preventScroll: true })
+            }
+          })
+          return
+        }
+      }
+
       const params = {
         ...submittedForm,
         sku: isEditing ? submittedForm.sku : generatedNextCode,
@@ -766,9 +849,14 @@ export function InventoryFormPage() {
       const result =
         isEditing && inventoryItemId
           ? await inventoryService.update(currentOrganization.id, inventoryItemId, params)
-          : await inventoryService.create(currentOrganization.id, params)
+          : await inventoryService.create(currentOrganization.id, params, {
+              allowMergeExisting: false,
+            })
 
       if (!result.success) {
+        if (result.error.toLowerCase().includes('código de barras')) {
+          setFieldErrors({ barcode: result.error })
+        }
         setFormError(result.error)
         return
       }
@@ -1062,21 +1150,90 @@ export function InventoryFormPage() {
                 value={form.sku ? `#${form.sku}` : (generatedNextCode ? `#${generatedNextCode}` : '')}
                 disabled
               />
-              <div className="space-y-2">
-                <Input
-                  id="inventory-barcode"
-                  label="Código de barras"
-                  placeholder="Digite ou leia com o leitor USB"
-                  helperText="Leitores USB funcionam como teclado: clique aqui e faça a leitura."
-                  value={form.barcode}
-                  error={fieldErrors.barcode}
-                  onChange={(event) => {
-                    setBarcodeUnavailable(false)
-                    updateForm('barcode', event.target.value)
-                  }}
-                  maxLength={50}
-                  disabled={barcodeUnavailable}
-                />
+              <div className="space-y-2.5 sm:col-span-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <div className="flex-1 min-w-0">
+                    <Input
+                      id="inventory-barcode"
+                      label="Código de barras"
+                      placeholder="Digite, leia com leitor USB ou gere um código interno"
+                      helperText="Aceita padrão Code 128 (números e letras) ou códigos comerciais EAN/UPC."
+                      value={form.barcode}
+                      error={fieldErrors.barcode}
+                      onChange={(event) => {
+                        setBarcodeUnavailable(false)
+                        updateForm('barcode', event.target.value)
+                      }}
+                      maxLength={50}
+                      disabled={barcodeUnavailable}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleGenerateBarcode()}
+                    disabled={isGeneratingBarcode || isSaving}
+                    className="shrink-0 gap-1.5 sm:mb-[22px]"
+                  >
+                    <Barcode className="h-4 w-4" aria-hidden="true" />
+                    {isGeneratingBarcode ? 'Gerando...' : 'Gerar código'}
+                  </Button>
+                </div>
+
+                {!barcodeUnavailable &&
+                  form.barcode.trim() !== '' &&
+                  isCode128Encodable(form.barcode.trim()) &&
+                  !getBarcodeValidationError(form.barcode) && (
+                    <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50/80 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-col items-start gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-700/10">
+                            Padrão Code 128
+                          </span>
+                          {form.barcode.trim().startsWith('INT-') && (
+                            <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
+                              Identificação interna
+                            </span>
+                          )}
+                        </div>
+                        <BarcodeSvg value={form.barcode.trim()} height={46} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleCopyBarcode()}
+                          className="gap-1.5"
+                        >
+                          {barcodeCopied ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                              Copiado!
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Copiar código
+                            </>
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setIsBarcodePrintOpen(true)
+                          }}
+                          className="gap-1.5"
+                        >
+                          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                          Imprimir etiqueta
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                 <label className="flex items-center gap-2 text-sm text-gray-700">
                   <input
                     type="checkbox"
@@ -2083,6 +2240,15 @@ export function InventoryFormPage() {
         title={form.name || 'Foto do produto'}
         onClose={() => {
           setPreviewImage(null)
+        }}
+      />
+
+      <BarcodePrintLabelModal
+        open={isBarcodePrintOpen}
+        barcode={form.barcode.trim()}
+        productName={form.name}
+        onClose={() => {
+          setIsBarcodePrintOpen(false)
         }}
       />
 

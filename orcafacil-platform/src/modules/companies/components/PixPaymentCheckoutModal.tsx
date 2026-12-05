@@ -8,7 +8,6 @@ import {
   Clock,
   AlertCircle,
   X,
-  Sparkles,
   ShieldCheck,
   ArrowRight,
   RefreshCw,
@@ -594,7 +593,7 @@ export function PixPaymentCheckoutModal({
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-600 dark:text-slate-400">Status da Licença:</span>
                   <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-extrabold uppercase">
-                    <Sparkles className="w-3.5 h-3.5" /> Acesso Liberado (+30 dias)
+                    <Check className="w-3.5 h-3.5" /> Acesso Liberado (+30 dias)
                   </span>
                 </div>
                 <div className="flex items-center justify-between border-t border-emerald-100 dark:border-emerald-900/40 pt-2">

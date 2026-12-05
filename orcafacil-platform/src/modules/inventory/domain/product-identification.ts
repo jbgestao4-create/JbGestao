@@ -1,3 +1,5 @@
+import { isCode128Encodable } from './barcode'
+
 export function areCodesMatching(
   codeA: string | null | undefined,
   codeB: string | null | undefined,
@@ -44,21 +46,42 @@ export function getInventoryUniqueConstraintError(
   return null
 }
 
-export function isValidBarcode(value: string) {
+export function getBarcodeValidationError(value: string): string | null {
   const barcode = value.trim()
-  if (!barcode) return true
-  if (!/^\d+$/.test(barcode)) return barcode.length >= 4 && barcode.length <= 50
-  if (![8, 12, 13, 14].includes(barcode.length)) return false
+  if (!barcode) return null
+  if (!isCode128Encodable(barcode)) {
+    return 'Use apenas caracteres ASCII válidos para Code 128 (sem acentos ou símbolos especiais).'
+  }
+  if (!/^\d+$/.test(barcode)) {
+    if (barcode.length < 4 || barcode.length > 50) {
+      return 'O código de barras deve ter entre 4 e 50 caracteres.'
+    }
+    const upper = barcode.toUpperCase()
+    if (upper === 'SEM GTIN' || upper === 'SEMGTIN') {
+      return 'Informe um código de barras válido.'
+    }
+    return null
+  }
+  if (![8, 12, 13, 14].includes(barcode.length)) {
+    return 'Códigos numéricos comerciais devem ter 8, 12, 13 ou 14 dígitos (ou use prefixo alfanumérico Code 128).'
+  }
 
   const digits = Array.from(barcode, Number)
   const checkDigit = digits.pop()
-  if (checkDigit === undefined) return false
+  if (checkDigit === undefined) return 'Código de barras inválido.'
 
   const weightedSum = digits
     .slice()
     .reverse()
     .reduce((sum, digit, index) => sum + digit * (index % 2 === 0 ? 3 : 1), 0)
-  return (10 - (weightedSum % 10)) % 10 === checkDigit
+  if ((10 - (weightedSum % 10)) % 10 !== checkDigit) {
+    return 'EAN-8, UPC e EAN-13 precisam ter dígito verificador válido.'
+  }
+  return null
+}
+
+export function isValidBarcode(value: string) {
+  return getBarcodeValidationError(value) === null
 }
 
 export function getSalesIndicators(purchasePrice: string, salePrice: string) {

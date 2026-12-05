@@ -8,7 +8,12 @@ import type {
   ServiceResult,
   UUID,
 } from '@shared/types/common'
-import { areCodesMatching, getInventoryUniqueConstraintError } from '../domain/product-identification'
+import { generateInternalBarcode } from '../domain/barcode'
+import {
+  areCodesMatching,
+  getBarcodeValidationError,
+  getInventoryUniqueConstraintError,
+} from '../domain/product-identification'
 
 interface InventorySupplierRow {
   id: string
@@ -588,20 +593,126 @@ export const inventoryService = {
     }
   },
 
+  async isBarcodeAvailable(
+    organizationId: UUID,
+    barcode: string,
+    excludeItemId?: UUID,
+  ): Promise<ServiceResult<boolean>> {
+    try {
+      const normalized = barcode.trim()
+      if (!normalized) return { success: true, data: true }
+
+      let query = supabase
+        .from('inventory_items')
+        .select('id')
+        .eq('organization_id', organizationId)
+        .ilike('barcode', normalized)
+        .is('deleted_at', null)
+        .limit(1)
+
+      if (excludeItemId) {
+        query = query.neq('id', excludeItemId)
+      }
+
+      const { data, error } = await query
+      if (error) {
+        logger.error('Erro ao verificar disponibilidade do código de barras', error)
+        return { success: false, error: getInventoryError(error, 'consultar') }
+      }
+
+      return { success: true, data: (data?.length ?? 0) === 0 }
+    } catch (error) {
+      logger.error('Exceção ao verificar disponibilidade do código de barras', error)
+      return { success: false, error: 'Erro inesperado ao verificar código de barras.' }
+    }
+  },
+
+  async generateUniqueBarcode(organizationId: UUID): Promise<ServiceResult<string>> {
+    try {
+      const maxAttempts = 10
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const candidate = generateInternalBarcode()
+        const availability = await this.isBarcodeAvailable(organizationId, candidate)
+        if (!availability.success) return availability
+        if (availability.data) {
+          return { success: true, data: candidate }
+        }
+      }
+      return {
+        success: false,
+        error: 'Não foi possível gerar um código de barras exclusivo. Tente novamente.',
+      }
+    } catch (error) {
+      logger.error('Exceção ao gerar código de barras exclusivo', error)
+      return { success: false, error: 'Erro inesperado ao gerar código de barras.' }
+    }
+  },
+
+  async findByBarcode(
+    organizationId: UUID,
+    barcode: string,
+  ): Promise<ServiceResult<InventoryItem | null>> {
+    try {
+      const normalized = barcode.trim()
+      if (!normalized) return { success: true, data: null }
+
+      const { data, error } = await supabase
+        .from('inventory_items')
+        .select('*, suppliers(name), inventory_item_suppliers(*, suppliers(name))')
+        .eq('organization_id', organizationId)
+        .ilike('barcode', normalized)
+        .is('deleted_at', null)
+        .limit(1)
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        .returns<InventoryItemRow[]>()
+        .maybeSingle()
+
+      if (error) {
+        logger.error('Erro ao buscar produto por código de barras', error)
+        return { success: false, error: getInventoryError(error, 'consultar') }
+      }
+
+      return { success: true, data: data ? mapInventoryItem(data) : null }
+    } catch (error) {
+      logger.error('Exceção ao buscar produto por código de barras', error)
+      return { success: false, error: 'Erro inesperado ao buscar produto por código de barras.' }
+    }
+  },
+
   async create(
     organizationId: UUID,
     params: InventoryItemParams,
+    options?: { allowMergeExisting?: boolean },
   ): Promise<ServiceResult<InventoryItem>> {
     try {
       const incomingSku = params.sku.trim()
       const incomingBarcode = params.barcode?.trim() || ''
       const incomingSupplierCode = params.supplierProductCode?.trim() || ''
+      const allowMergeExisting = options?.allowMergeExisting ?? true
 
-      // 1. REGRA ESSENCIAL: Se já existir um produto com o mesmo código (SKU, Código de Barras ou Fornecedor),
+      if (incomingBarcode) {
+        const barcodeError = getBarcodeValidationError(incomingBarcode)
+        if (barcodeError) {
+          return { success: false, error: barcodeError }
+        }
+      }
+
+      if (!allowMergeExisting && incomingBarcode) {
+        const availability = await this.isBarcodeAvailable(organizationId, incomingBarcode)
+        if (!availability.success) return availability
+        if (!availability.data) {
+          return {
+            success: false,
+            error: 'Já existe um produto com esse código de barras cadastrado.',
+          }
+        }
+      }
+
+      // 1. REGRA ESSENCIAL (importação): Se já existir um produto com o mesmo código (SKU, Código de Barras ou Fornecedor),
       // o sistema não cadastra um novo produto duplicado, mas atualiza o já cadastrado, somando quantidade.
       let existingMatch: InventoryItemRow | null = null
 
-      if (incomingSku) {
+      if (allowMergeExisting && incomingSku) {
         const { data: bySku } = await supabase
           .from('inventory_items')
           .select('*, suppliers(name), inventory_item_suppliers(*, suppliers(name))')
@@ -612,7 +723,7 @@ export const inventoryService = {
         if (bySku) existingMatch = bySku as unknown as InventoryItemRow
       }
 
-      if (!existingMatch && incomingBarcode && !incomingBarcode.toUpperCase().includes('SEM GTIN')) {
+      if (allowMergeExisting && !existingMatch && incomingBarcode && !incomingBarcode.toUpperCase().includes('SEM GTIN')) {
         const { data: byBarcode } = await supabase
           .from('inventory_items')
           .select('*, suppliers(name), inventory_item_suppliers(*, suppliers(name))')
@@ -623,7 +734,7 @@ export const inventoryService = {
         if (byBarcode) existingMatch = byBarcode as unknown as InventoryItemRow
       }
 
-      if (!existingMatch && incomingSupplierCode) {
+      if (allowMergeExisting && !existingMatch && incomingSupplierCode) {
         const { data: bySupplierCode } = await supabase
           .from('inventory_items')
           .select('*, suppliers(name), inventory_item_suppliers(*, suppliers(name))')
@@ -634,7 +745,7 @@ export const inventoryService = {
         if (bySupplierCode) existingMatch = bySupplierCode as unknown as InventoryItemRow
       }
 
-      if (!existingMatch && (incomingSku || incomingBarcode || incomingSupplierCode)) {
+      if (allowMergeExisting && !existingMatch && (incomingSku || incomingBarcode || incomingSupplierCode)) {
         const { data: allActive } = await supabase
           .from('inventory_items')
           .select('*, suppliers(name), inventory_item_suppliers(*, suppliers(name))')
@@ -837,6 +948,26 @@ export const inventoryService = {
     params: InventoryItemParams,
   ): Promise<ServiceResult<void>> {
     try {
+      const incomingBarcode = params.barcode.trim()
+      if (incomingBarcode) {
+        const barcodeError = getBarcodeValidationError(incomingBarcode)
+        if (barcodeError) {
+          return { success: false, error: barcodeError }
+        }
+        const availability = await this.isBarcodeAvailable(
+          organizationId,
+          incomingBarcode,
+          inventoryItemId,
+        )
+        if (!availability.success) return availability
+        if (!availability.data) {
+          return {
+            success: false,
+            error: 'Já existe um produto com esse código de barras cadastrado.',
+          }
+        }
+      }
+
       const hasSalePrice = Number(params.unitPrice) > 0
       const currentRegStatus = params.attributes?.registration_status || (hasSalePrice ? 'completed' : 'awaiting_information')
       const mergedAttributes = {

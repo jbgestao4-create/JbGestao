@@ -28,7 +28,6 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   TrendingUp,
   Truck,
   UserCheck,
@@ -2404,7 +2403,7 @@ export function ReportsPage() {
                 )}
               </div>
               <div className="rounded-xl bg-blue-50 dark:bg-blue-950/60 p-2.5 text-blue-600 dark:text-blue-400">
-                <Sparkles className="h-5 w-5" />
+                <TrendingUp className="h-5 w-5" />
               </div>
             </CardContent>
           </Card>

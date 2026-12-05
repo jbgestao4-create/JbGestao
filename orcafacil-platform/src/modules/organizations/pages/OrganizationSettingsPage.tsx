@@ -24,6 +24,7 @@ import { OrganizationPrivacyLgpdSection } from '../components/OrganizationPrivac
 import { OrganizationSystemInvoicesSection } from '../components/OrganizationSystemInvoicesSection'
 import { OrganizationMercadoPagoMarketplaceSection } from '../components/OrganizationMercadoPagoMarketplaceSection'
 import { OrganizationMarketplaceCustomizationSection } from '../components/OrganizationMarketplaceCustomizationSection'
+import { OrganizationCardFeesSection } from '../components/OrganizationCardFeesSection'
 import { formatPhoneNumber } from '@shared/utils/phone'
 import {
   ShieldCheck,
@@ -44,6 +45,7 @@ import {
   X,
   CreditCard,
   Store,
+  Percent,
 } from 'lucide-react'
 import type {
   DashboardModuleCode,
@@ -172,13 +174,28 @@ export function OrganizationSettingsPage() {
             ? 'system-invoices'
             : searchParams.get('tab') === 'marketplace' || searchParams.get('tab') === 'mercadopago'
               ? 'marketplace-payment'
-              : 'general'
+              : searchParams.get('tab') === 'card-fees' || searchParams.get('tab') === 'taxas-cartao'
+                ? 'card-fees'
+                : 'general'
   const [activeTab, setActiveTab] = useState<
-    'general' | 'customization' | 'marketplace-customization' | 'privacy' | 'system-invoices' | 'marketplace-payment'
+    | 'general'
+    | 'customization'
+    | 'marketplace-customization'
+    | 'privacy'
+    | 'system-invoices'
+    | 'marketplace-payment'
+    | 'card-fees'
   >(initialTab)
 
   const handleTabChange = (
-    tab: 'general' | 'customization' | 'marketplace-customization' | 'privacy' | 'system-invoices' | 'marketplace-payment',
+    tab:
+      | 'general'
+      | 'customization'
+      | 'marketplace-customization'
+      | 'privacy'
+      | 'system-invoices'
+      | 'marketplace-payment'
+      | 'card-fees',
   ) => {
     setActiveTab(tab)
     setSearchParams(
@@ -192,7 +209,9 @@ export function OrganizationSettingsPage() {
               ? { tab: 'system-invoices' }
               : tab === 'marketplace-payment'
                 ? { tab: 'marketplace' }
-                : {},
+                : tab === 'card-fees'
+                  ? { tab: 'card-fees' }
+                  : {},
     )
   }
 
@@ -734,7 +753,7 @@ export function OrganizationSettingsPage() {
       </div>
 
       {/* OPÇÕES DO MÓDULO ORGANIZADOR */}
-      <div className="flex items-center gap-3 border-b border-gray-200 dark:border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-gray-200 dark:border-slate-800 pb-3">
         <button
           type="button"
           onClick={() => handleTabChange('general')}
@@ -805,6 +824,19 @@ export function OrganizationSettingsPage() {
             Faturas do Sistema
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('card-fees')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+            activeTab === 'card-fees'
+              ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
+              : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+          }`}
+        >
+          <Percent className="w-4 h-4" />
+          Taxas de Cartão
+        </button>
       </div>
 
       {activeTab === 'customization' ? (
@@ -839,6 +871,11 @@ export function OrganizationSettingsPage() {
           organization={currentOrganization}
           userRole={userRole}
           isAdmin={canManageMembers}
+        />
+      ) : activeTab === 'card-fees' ? (
+        <OrganizationCardFeesSection
+          organization={currentOrganization}
+          canEdit={canManageMembers}
         />
       ) : (
         <>
