@@ -4,6 +4,7 @@ import type { InventoryItem, ServiceResult, UUID } from '@shared/types/common'
 import { supplierService } from '@modules/suppliers/services/supplier.service'
 import { supplierInvoiceService } from '@modules/suppliers/services/supplier-invoice.service'
 import { inventoryService } from './inventory.service'
+import { fiscalInvoiceService } from './fiscal-invoice.service'
 import type { ParsedInvoiceData, ParsedInvoiceItem } from './nfe-parser.service'
 
 export interface InvoiceImportResult {
@@ -58,6 +59,169 @@ export function normalizeProductName(name: string | null | undefined): string {
     .replace(/[^a-z0-9]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+export interface InvoiceItemMatchResult {
+  item?: InventoryItem
+  confidence:
+    | 'manual'
+    | 'ean'
+    | 'barcode'
+    | 'supplier_code'
+    | 'internal_code'
+    | 'name_suggestion'
+    | 'none'
+  isAmbiguous: boolean
+  candidates: InventoryItem[]
+}
+
+export function findInvoiceItemMatch(
+  item: Pick<
+    ParsedInvoiceItem,
+    'existingItemId' | 'invoiceProductCode' | 'barcode' | 'code' | 'name'
+  >,
+  existingItems: InventoryItem[],
+  options?: { supplierId?: string },
+): InvoiceItemMatchResult {
+  if (item.existingItemId) {
+    const byId = existingItems.find((e) => e.id === item.existingItemId)
+    if (byId) {
+      return { item: byId, confidence: 'manual', isAmbiguous: false, candidates: [byId] }
+    }
+  }
+
+  const incomingBarcode = item.barcode?.trim() || ''
+  const incomingSupplierCode = item.invoiceProductCode?.trim() || ''
+
+  // 1. EAN/GTIN
+  if (incomingBarcode) {
+    const gtinMatches = existingItems.filter((e) => areCodesMatching(incomingBarcode, e.gtin))
+    if (gtinMatches.length === 1) {
+      return {
+        item: gtinMatches[0],
+        confidence: 'ean',
+        isAmbiguous: false,
+        candidates: gtinMatches,
+      }
+    }
+    if (gtinMatches.length > 1) {
+      return { confidence: 'ean', isAmbiguous: true, candidates: gtinMatches }
+    }
+
+    // 2. Código de barras cadastrado
+    const barcodeMatches = existingItems.filter((e) =>
+      areCodesMatching(incomingBarcode, e.barcode),
+    )
+    if (barcodeMatches.length === 1) {
+      return {
+        item: barcodeMatches[0],
+        confidence: 'barcode',
+        isAmbiguous: false,
+        candidates: barcodeMatches,
+      }
+    }
+    if (barcodeMatches.length > 1) {
+      return { confidence: 'barcode', isAmbiguous: true, candidates: barcodeMatches }
+    }
+  }
+
+  // 3. Código do produto no fornecedor (priorizando associação prévia do fornecedor)
+  if (incomingSupplierCode) {
+    if (options?.supplierId) {
+      const bySpecificSupplier = existingItems.filter((e) => {
+        const linked = (e.suppliers || []).some(
+          (s) =>
+            s.supplierId === options.supplierId &&
+            areCodesMatching(incomingSupplierCode, s.supplierProductCode),
+        )
+        const primaryMatch =
+          e.supplierId === options.supplierId &&
+          areCodesMatching(incomingSupplierCode, e.supplierProductCode)
+        return linked || primaryMatch
+      })
+      if (bySpecificSupplier.length === 1) {
+        return {
+          item: bySpecificSupplier[0],
+          confidence: 'supplier_code',
+          isAmbiguous: false,
+          candidates: bySpecificSupplier,
+        }
+      }
+      if (bySpecificSupplier.length > 1) {
+        return {
+          confidence: 'supplier_code',
+          isAmbiguous: true,
+          candidates: bySpecificSupplier,
+        }
+      }
+    }
+
+    const byAnySupplierCode = existingItems.filter((e) => {
+      const codes = [
+        e.supplierProductCode,
+        e.attributes?.nfe_product_code,
+        ...(e.suppliers || []).map((s) => s.supplierProductCode),
+      ]
+      return codes.some((c) => areCodesMatching(incomingSupplierCode, c))
+    })
+    if (byAnySupplierCode.length === 1) {
+      return {
+        item: byAnySupplierCode[0],
+        confidence: 'supplier_code',
+        isAmbiguous: false,
+        candidates: byAnySupplierCode,
+      }
+    }
+    if (byAnySupplierCode.length > 1) {
+      return {
+        confidence: 'supplier_code',
+        isAmbiguous: true,
+        candidates: byAnySupplierCode,
+      }
+    }
+  }
+
+  // 4. Código interno / SKU / Referência fiscal
+  const candidateInternal = [
+    incomingSupplierCode,
+    item.code && item.code.length > 2 && !/^\d{1,2}$/.test(item.code) ? item.code : undefined,
+  ].filter((c): c is string => Boolean(c && c.trim()))
+
+  if (candidateInternal.length > 0) {
+    const byInternal = existingItems.filter((e) => {
+      const codes = [e.sku, e.fiscalProductCode, e.manufacturerReference]
+      return candidateInternal.some((cand) => codes.some((c) => areCodesMatching(cand, c)))
+    })
+    if (byInternal.length === 1) {
+      return {
+        item: byInternal[0],
+        confidence: 'internal_code',
+        isAmbiguous: false,
+        candidates: byInternal,
+      }
+    }
+    if (byInternal.length > 1) {
+      return { confidence: 'internal_code', isAmbiguous: true, candidates: byInternal }
+    }
+  }
+
+  // 5. Sugestão por descrição normalizada (não vincula automaticamente se houver dúvida)
+  const normItemName = normalizeProductName(item.name)
+  if (normItemName.length >= 3) {
+    const byName = existingItems.filter(
+      (e) => normalizeProductName(e.name) === normItemName,
+    )
+    if (byName.length > 0) {
+      return {
+        item: byName.length === 1 ? byName[0] : undefined,
+        confidence: 'name_suggestion',
+        isAmbiguous: true,
+        candidates: byName,
+      }
+    }
+  }
+
+  return { confidence: 'none', isAmbiguous: false, candidates: [] }
 }
 
 export function findMatchingInventoryItem(
@@ -118,7 +282,23 @@ export const invoiceImportService = {
     parsedData: ParsedInvoiceData,
     file?: File,
   ): Promise<ServiceResult<InvoiceImportResult>> {
+    const cleanAccessKey = parsedData.accessKey?.replace(/\D/g, '') || ''
+    const hasValidAccessKey = /^\d{44}$/.test(cleanAccessKey)
+
     try {
+      if (hasValidAccessKey) {
+        const dupRes = await fiscalInvoiceService.checkAlreadyImported(
+          organizationId,
+          cleanAccessKey,
+        )
+        if (dupRes.success && dupRes.data) {
+          return {
+            success: false,
+            error: 'Essa nota fiscal já foi utilizada em uma entrada de estoque.',
+          }
+        }
+      }
+
       // 1. Identificar ou Cadastrar Fornecedor
       const cleanDoc = parsedData.supplier.document.replace(/\D/g, '')
       let supplierId = ''
@@ -283,6 +463,7 @@ export const invoiceImportService = {
                 reason: `Entrada complementar por importação de NF-e (Fornecedor: ${parsedData.supplier.name})`,
                 balance_before: String(previousQty),
                 balance_after: String(newQty),
+                nfe_access_key: hasValidAccessKey ? cleanAccessKey : null,
               })
             }
           } else {
@@ -384,11 +565,28 @@ export const invoiceImportService = {
               reason: `Entrada por importação de NF-e (Fornecedor: ${parsedData.supplier.name})`,
               balance_before: '0',
               balance_after: String(item.quantity),
+              nfe_access_key: hasValidAccessKey ? cleanAccessKey : null,
             })
           }
         } else {
           logger.error(`Erro ao cadastrar material ${item.name} da nota`, createItemRes.error)
         }
+      }
+
+      if (hasValidAccessKey) {
+        await fiscalInvoiceService.recordHistory(organizationId, {
+          accessKey: cleanAccessKey,
+          invoiceNumber: parsedData.invoiceNumber,
+          series: parsedData.series,
+          supplierId: supplierId || null,
+          supplierName: parsedData.supplier.name,
+          supplierDocument: cleanDoc || null,
+          issuedAt: parsedData.issuedAt || null,
+          totalAmount: parsedData.invoiceTotal,
+          provider: parsedData.rawFileType,
+          status: 'imported',
+          xmlAvailable: parsedData.rawFileType === 'xml',
+        })
       }
 
       return {
@@ -405,6 +603,19 @@ export const invoiceImportService = {
         },
       }
     } catch (error) {
+      if (hasValidAccessKey) {
+        await fiscalInvoiceService.recordHistory(organizationId, {
+          accessKey: cleanAccessKey,
+          invoiceNumber: parsedData.invoiceNumber,
+          series: parsedData.series,
+          supplierName: parsedData.supplier.name,
+          totalAmount: parsedData.invoiceTotal,
+          provider: parsedData.rawFileType,
+          status: 'error',
+          xmlAvailable: parsedData.rawFileType === 'xml',
+          errorMessage: error instanceof Error ? error.message : 'Erro inesperado na importação.',
+        })
+      }
       logger.error('Exceção ao importar nota fiscal', error)
       return { success: false, error: 'Erro inesperado ao importar os dados da nota fiscal.' }
     }

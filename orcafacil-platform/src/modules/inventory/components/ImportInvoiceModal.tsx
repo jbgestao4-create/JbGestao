@@ -7,17 +7,20 @@ import {
   type ParsedInvoiceData,
 } from '../services/nfe-parser.service'
 import {
-  findMatchingInventoryItem,
+  findInvoiceItemMatch,
   invoiceImportService,
   type InvoiceImportResult,
 } from '../services/invoice-import.service'
 import { inventoryService } from '../services/inventory.service'
+import { supplierService } from '@modules/suppliers/services/supplier.service'
 import type { InventoryItem } from '@shared/types/common'
 import {
   AlertCircle,
+  Barcode,
   Building2,
   Check,
   CheckCircle2,
+  FileCode2,
   FileText,
   FileUp,
   Loader2,
@@ -28,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@shared/components/ui/Button'
+import { NfeBarcodeScannerStep } from './NfeBarcodeScannerStep'
 
 interface ImportInvoiceModalProps {
   open: boolean
@@ -39,6 +43,10 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
   const { currentOrganization } = useOrganization()
   const navigate = useNavigate()
 
+  const [importMode, setImportMode] = useState<'file' | 'barcode'>('file')
+  const [preservedAccessKey, setPreservedAccessKey] = useState('')
+  const [existingInventoryItems, setExistingInventoryItems] = useState<InventoryItem[]>([])
+  const [ambiguousItemIds, setAmbiguousItemIds] = useState<Record<string, boolean>>({})
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isParsing, setIsParsing] = useState(false)
   const [parseError, setParseError] = useState<string | null>(null)
@@ -53,6 +61,10 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
   if (!open) return null
 
   const handleReset = () => {
+    setImportMode('file')
+    setPreservedAccessKey('')
+    setExistingInventoryItems([])
+    setAmbiguousItemIds({})
     setSelectedFile(null)
     setIsParsing(false)
     setParseError(null)
@@ -63,6 +75,140 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     setItemMargins({})
     setEditingItemId(null)
     setIsDragging(false)
+  }
+
+  const prepareInvoiceForReview = async (rawData: ParsedInvoiceData) => {
+    const data: ParsedInvoiceData = {
+      ...rawData,
+      accessKey: rawData.accessKey || preservedAccessKey,
+    }
+
+    let baseCode = 1
+    let existingItems: InventoryItem[] = []
+    let matchedSupplierId: string | undefined
+
+    if (currentOrganization) {
+      const [nextCodeRes, existingRes, suppliersRes] = await Promise.all([
+        inventoryService.getNextCode(currentOrganization.id),
+        inventoryService.list(currentOrganization.id),
+        supplierService.list(currentOrganization.id),
+      ])
+      if (nextCodeRes.success) {
+        const parsedNext = parseInt(nextCodeRes.data, 10)
+        if (!isNaN(parsedNext) && parsedNext > 0) {
+          baseCode = parsedNext
+        }
+      }
+      if (existingRes.success) {
+        existingItems = existingRes.data
+      }
+      if (suppliersRes.success) {
+        const cleanDoc = data.supplier.document.replace(/\D/g, '')
+        const matchedSupplier = suppliersRes.data.find(
+          (s) =>
+            (cleanDoc && s.document.replace(/\D/g, '') === cleanDoc) ||
+            (data.supplier.name &&
+              s.name.trim().toLowerCase() === data.supplier.name.trim().toLowerCase()),
+        )
+        matchedSupplierId = matchedSupplier?.id
+      }
+    }
+
+    setExistingInventoryItems(existingItems)
+
+    let nextNewCode = baseCode
+    const initialMargins: Record<string, string> = {}
+    const nextAmbiguous: Record<string, boolean> = {}
+
+    const mappedItems = data.items.map((item) => {
+      const match = findInvoiceItemMatch(item, existingItems, {
+        supplierId: matchedSupplierId,
+      })
+
+      if (match.isAmbiguous && !match.item) {
+        nextAmbiguous[item.id] = true
+      } else if (match.isAmbiguous && match.confidence === 'name_suggestion') {
+        nextAmbiguous[item.id] = true
+      }
+
+      const matched = match.confidence === 'name_suggestion' ? undefined : match.item
+      if (matched) {
+        const existingSalePrice = Number(matched.unitPrice) || 0
+        const hasSale = existingSalePrice > 0
+        const effectiveSale = hasSale ? existingSalePrice : item.salePrice
+        if (effectiveSale > 0 && item.unitCost > 0) {
+          const pct = Math.round(((effectiveSale - item.unitCost) / item.unitCost) * 10000) / 100
+          initialMargins[item.id] = String(pct)
+        }
+        return {
+          ...item,
+          code: matched.sku || String(baseCode),
+          existingItemId: matched.id,
+          existingQuantity: Number(matched.quantityOnHand) || 0,
+          salePrice: effectiveSale,
+          isPendingInfo: !hasSale,
+          pendingFields: hasSale ? [] : ['Preço de venda'],
+        }
+      }
+
+      const assignedCode = String(nextNewCode)
+      nextNewCode++
+      if (item.salePrice > 0 && item.unitCost > 0) {
+        const pct = Math.round(((item.salePrice - item.unitCost) / item.unitCost) * 10000) / 100
+        initialMargins[item.id] = String(pct)
+      }
+      return {
+        ...item,
+        code: assignedCode,
+      }
+    })
+
+    setAmbiguousItemIds(nextAmbiguous)
+    setItemMargins(initialMargins)
+    setParsedData({
+      ...data,
+      items: mappedItems,
+    })
+  }
+
+  const handleLinkInventoryItem = (index: number, selectedId: string) => {
+    if (!parsedData) return
+    const updatedItems = [...parsedData.items]
+    const item = updatedItems[index]
+
+    setAmbiguousItemIds((prev) => {
+      const next = { ...prev }
+      delete next[item.id]
+      return next
+    })
+
+    if (!selectedId) {
+      updatedItems[index] = {
+        ...item,
+        existingItemId: undefined,
+        existingQuantity: undefined,
+      }
+      setParsedData({ ...parsedData, items: updatedItems })
+      return
+    }
+
+    const matched = existingInventoryItems.find((e) => e.id === selectedId)
+    if (!matched) return
+
+    const existingSalePrice = Number(matched.unitPrice) || 0
+    const hasSale = existingSalePrice > 0
+    const effectiveSale = hasSale ? existingSalePrice : item.salePrice
+
+    updatedItems[index] = {
+      ...item,
+      code: matched.sku || item.code,
+      existingItemId: matched.id,
+      existingQuantity: Number(matched.quantityOnHand) || 0,
+      salePrice: effectiveSale,
+      isPendingInfo: !hasSale,
+      pendingFields: hasSale ? [] : ['Preço de venda'],
+    }
+    setParsedData({ ...parsedData, items: updatedItems })
   }
 
   const handleProcessFile = async (file: File) => {
@@ -91,63 +237,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
         data = await parseNfePdf(new Uint8Array(arrayBuffer))
       }
 
-      let baseCode = 1
-      let existingItems: InventoryItem[] = []
-      if (currentOrganization) {
-        const [nextCodeRes, existingRes] = await Promise.all([
-          inventoryService.getNextCode(currentOrganization.id),
-          inventoryService.list(currentOrganization.id),
-        ])
-        if (nextCodeRes.success) {
-          const parsedNext = parseInt(nextCodeRes.data, 10)
-          if (!isNaN(parsedNext) && parsedNext > 0) {
-            baseCode = parsedNext
-          }
-        }
-        if (existingRes.success) {
-          existingItems = existingRes.data
-        }
-      }
-
-      let nextNewCode = baseCode
-      const initialMargins: Record<string, string> = {}
-      const mappedItems = data.items.map((item) => {
-        const matched = findMatchingInventoryItem(item, existingItems)
-        if (matched) {
-          const existingSalePrice = Number(matched.unitPrice) || 0
-          const hasSale = existingSalePrice > 0
-          const effectiveSale = hasSale ? existingSalePrice : item.salePrice
-          if (effectiveSale > 0 && item.unitCost > 0) {
-            const pct = Math.round(((effectiveSale - item.unitCost) / item.unitCost) * 10000) / 100
-            initialMargins[item.id] = String(pct)
-          }
-          return {
-            ...item,
-            code: matched.sku || String(baseCode),
-            existingItemId: matched.id,
-            existingQuantity: Number(matched.quantityOnHand) || 0,
-            salePrice: effectiveSale,
-            isPendingInfo: !hasSale,
-            pendingFields: hasSale ? [] : ['Preço de venda'],
-          }
-        }
-        const assignedCode = String(nextNewCode)
-        nextNewCode++
-        if (item.salePrice > 0 && item.unitCost > 0) {
-          const pct = Math.round(((item.salePrice - item.unitCost) / item.unitCost) * 10000) / 100
-          initialMargins[item.id] = String(pct)
-        }
-        return {
-          ...item,
-          code: assignedCode,
-        }
-      })
-
-      setItemMargins(initialMargins)
-      setParsedData({
-        ...data,
-        items: mappedItems,
-      })
+      await prepareInvoiceForReview(data)
     } catch (err) {
       setParseError(
         err instanceof Error
@@ -384,9 +474,101 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                 </Button>
               </div>
             </div>
+          ) : !parsedData && importMode === 'barcode' ? (
+            <NfeBarcodeScannerStep
+              organizationId={currentOrganization?.id}
+              initialKey={preservedAccessKey}
+              onBack={() => {
+                setImportMode('file')
+              }}
+              onInvoiceLoaded={(data) => {
+                void prepareInvoiceForReview(data)
+              }}
+              onFallbackToManualXml={(key) => {
+                setPreservedAccessKey(key)
+                setImportMode('file')
+              }}
+            />
           ) : !parsedData ? (
-            /* ESTADO 2: SELEÇÃO E UPLOAD DO ARQUIVO */
-            <div className="space-y-6">
+            /* ESTADO 2: OPÇÕES DE IMPORTAÇÃO (XML, PDF OU CÓDIGO DE BARRAS) */
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label
+                  htmlFor="invoice-xml-quick-input"
+                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/40"
+                >
+                  <input
+                    id="invoice-xml-quick-input"
+                    type="file"
+                    accept=".xml,text/xml,application/xml"
+                    className="sr-only"
+                    disabled={isParsing}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) void handleProcessFile(file)
+                    }}
+                  />
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                    <FileCode2 className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">Importar arquivo XML</p>
+                    <p className="text-[11px] text-gray-500">XML oficial da NF-e</p>
+                  </div>
+                </label>
+
+                <label
+                  htmlFor="invoice-pdf-quick-input"
+                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/40"
+                >
+                  <input
+                    id="invoice-pdf-quick-input"
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    className="sr-only"
+                    disabled={isParsing}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) void handleProcessFile(file)
+                    }}
+                  />
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">Importar arquivo PDF</p>
+                    <p className="text-[11px] text-gray-500">DANFE em PDF</p>
+                  </div>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParseError(null)
+                    setImportMode('barcode')
+                  }}
+                  disabled={isParsing}
+                  className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-left transition hover:border-blue-500 hover:bg-blue-50"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                    <Barcode className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-blue-950">
+                      Importar por código de barras
+                    </p>
+                    <p className="text-[11px] text-blue-700">Leitura do DANFE (BIP USB)</p>
+                  </div>
+                </button>
+              </div>
+
+              {preservedAccessKey && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
+                  Chave preservada para importação manual:{' '}
+                  <span className="font-mono font-semibold">{preservedAccessKey}</span>
+                </div>
+              )}
+
               <label
                 htmlFor="invoice-file-input"
                 onDragOver={(e) => {
@@ -545,10 +727,12 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                   <thead className="bg-gray-50 text-[11px] uppercase font-bold text-gray-500 border-b border-gray-200">
                     <tr>
                       <th className="px-3 py-2.5">ID</th>
-                      <th className="px-3 py-2.5 min-w-[240px]">Descrição do Material</th>
+                      <th className="px-3 py-2.5 min-w-[240px]">Produto / Vínculo no Estoque</th>
+                      <th className="px-3 py-2.5">NCM</th>
                       <th className="px-3 py-2.5">Unid.</th>
                       <th className="px-3 py-2.5 text-right">Qtd</th>
-                      <th className="px-3 py-2.5 text-right">Custo (R$)</th>
+                      <th className="px-3 py-2.5 text-right">Valor Unit. (R$)</th>
+                      <th className="px-3 py-2.5 text-right">Total (R$)</th>
                       <th className="px-3 py-2.5 text-right w-28">Lucro (%)</th>
                       <th className="px-3 py-2.5 text-right w-36">Preço Venda (R$)</th>
                       <th className="px-3 py-2.5 text-center">Status</th>
@@ -620,11 +804,46 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                               Cód. Barras: {item.barcode}
                             </div>
                           )}
-                          {item.existingItemId && (
+                          {item.existingItemId ? (
                             <div className="mt-1 inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
                               Já cadastrado • Somará +{item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 4 })} ao estoque
                             </div>
+                          ) : (
+                            <div className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                              Cadastrar novo produto
+                            </div>
                           )}
+                          {existingInventoryItems.length > 0 && (
+                            <div className="mt-1.5">
+                              <select
+                                aria-label={`Vincular produto do estoque para ${item.name}`}
+                                value={item.existingItemId ?? ''}
+                                onChange={(e) => {
+                                  handleLinkInventoryItem(idx, e.target.value)
+                                }}
+                                className={`w-full rounded-md border px-2 py-1 text-[11px] ${
+                                  ambiguousItemIds[item.id]
+                                    ? 'border-amber-400 bg-amber-50 text-amber-900 font-semibold'
+                                    : 'border-gray-200 bg-gray-50 text-gray-700'
+                                }`}
+                              >
+                                <option value="">+ Cadastrar novo produto no estoque</option>
+                                {existingInventoryItems.map((inv) => (
+                                  <option key={inv.id} value={inv.id}>
+                                    Vincular a: {inv.name} {inv.sku ? `(#${inv.sku})` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              {ambiguousItemIds[item.id] && (
+                                <p className="mt-0.5 text-[10px] font-medium text-amber-700">
+                                  Correspondência duvidosa: confirme se deseja vincular a um produto existente.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-gray-600 whitespace-nowrap">
+                          {item.ncm || '—'}
                         </td>
                         <td className="px-3 py-2 font-bold text-gray-600">{item.unit}</td>
                         <td className="px-3 py-2 text-right font-semibold text-gray-900">
@@ -632,6 +851,9 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                         </td>
                         <td className="px-3 py-2 text-right text-gray-600 font-mono whitespace-nowrap">
                           {item.unitCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                        </td>
+                        <td className="px-3 py-2 text-right text-gray-900 font-mono font-semibold whitespace-nowrap">
+                          {item.totalCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="relative inline-flex items-center">
@@ -724,7 +946,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                 ) : (
                   <>
                     <Package className="h-4 w-4" />
-                    Cadastrar {parsedData.items.length} Material(is) no Estoque
+                    Confirmar entrada no estoque ({parsedData.items.length} item(ns))
                   </>
                 )}
               </Button>
