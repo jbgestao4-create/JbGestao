@@ -137,34 +137,29 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
       }
 
       const matched = match.confidence === 'name_suggestion' ? undefined : match.item
+      // Ao puxar os produtos da nota, a porcentagem inicia sempre em 0% para o usuário definir a margem desejada
+      initialMargins[item.id] = '0'
+
       if (matched) {
-        const existingSalePrice = Number(matched.unitPrice) || 0
-        const hasSale = existingSalePrice > 0
-        const effectiveSale = hasSale ? existingSalePrice : item.salePrice
-        if (effectiveSale > 0 && item.unitCost > 0) {
-          const pct = Math.round(((effectiveSale - item.unitCost) / item.unitCost) * 10000) / 100
-          initialMargins[item.id] = String(pct)
-        }
         return {
           ...item,
           code: matched.sku || String(baseCode),
           existingItemId: matched.id,
           existingQuantity: Number(matched.quantityOnHand) || 0,
-          salePrice: effectiveSale,
-          isPendingInfo: !hasSale,
-          pendingFields: hasSale ? [] : ['Preço de venda'],
+          salePrice: 0,
+          isPendingInfo: true,
+          pendingFields: ['Preço de venda'],
         }
       }
 
       const assignedCode = String(nextNewCode)
       nextNewCode++
-      if (item.salePrice > 0 && item.unitCost > 0) {
-        const pct = Math.round(((item.salePrice - item.unitCost) / item.unitCost) * 10000) / 100
-        initialMargins[item.id] = String(pct)
-      }
       return {
         ...item,
         code: assignedCode,
+        salePrice: 0,
+        isPendingInfo: true,
+        pendingFields: ['Preço de venda'],
       }
     })
 
@@ -866,9 +861,10 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                               type="number"
                               min="0"
                               step="0.5"
-                              value={itemMargins[item.id] ?? ''}
+                              value={itemMargins[item.id] ?? '0'}
                               placeholder="0"
                               aria-label={`Porcentagem de lucro de ${item.name}`}
+                              onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) => handleItemMarginChange(idx, e.target.value)}
                               className="w-20 rounded-lg border border-emerald-300 bg-emerald-50/40 pl-2 pr-5 py-1 text-right text-xs font-semibold text-emerald-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                             />
