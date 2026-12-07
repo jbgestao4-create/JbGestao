@@ -326,19 +326,37 @@ export function NfeBarcodeScannerStep({
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    const byteChars = atob(danfePdfBase64)
-                    const byteNumbers = new Array(byteChars.length)
-                    for (let i = 0; i < byteChars.length; i++) {
-                      byteNumbers[i] = byteChars.charCodeAt(i)
+                    try {
+                      const cleaned = danfePdfBase64
+                        .replace(/^data:[^;]+;base64,/i, '')
+                        .replace(/\s+/g, '')
+                        .replace(/-/g, '+')
+                        .replace(/_/g, '/')
+                      const byteChars = atob(cleaned)
+                      const byteNumbers = new Uint8Array(byteChars.length)
+                      for (let i = 0; i < byteChars.length; i++) {
+                        byteNumbers[i] = byteChars.charCodeAt(i)
+                      }
+                      const blob = new Blob([byteNumbers.buffer as ArrayBuffer], {
+                        type: 'application/pdf',
+                      })
+                      const url = URL.createObjectURL(blob)
+                      const link = document.createElement('a')
+                      link.href = url
+                      link.download = `DANFE-${partialMetadata?.invoiceNumber || accessKey}.pdf`
+                      document.body.appendChild(link)
+                      link.click()
+                      link.remove()
+                      setTimeout(() => URL.revokeObjectURL(url), 10000)
+                    } catch (err) {
+                      console.error('Erro ao baixar DANFE PDF:', err)
+                      alert('Não foi possível decodificar o PDF retornado pelo provedor.')
                     }
-                    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' })
-                    const url = URL.createObjectURL(blob)
-                    window.open(url, '_blank', 'noopener,noreferrer')
                   }}
                   className="gap-1.5 bg-white"
                 >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  Abrir DANFE (PDF)
+                  Baixar DANFE (PDF)
                 </Button>
               )}
               <Button

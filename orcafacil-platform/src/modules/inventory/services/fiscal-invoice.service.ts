@@ -2,7 +2,21 @@ import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import { validateNfeAccessKey } from '../domain/nfe-access-key'
-import { parseNfeXml, type ParsedInvoiceData } from './nfe-parser.service'
+import { parseNfePdf, parseNfeXml, type ParsedInvoiceData } from './nfe-parser.service'
+
+function decodeBase64ToBytes(rawBase64: string): Uint8Array {
+  const cleaned = rawBase64
+    .replace(/^data:[^;]+;base64,/i, '')
+    .replace(/\s+/g, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+  const byteChars = atob(cleaned)
+  const byteNumbers = new Uint8Array(byteChars.length)
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNumbers[i] = byteChars.charCodeAt(i)
+  }
+  return byteNumbers
+}
 
 export type NfeImportStatus =
   | 'consulted'
@@ -353,6 +367,72 @@ export const fiscalInvoiceService = {
       }
 
       if (payload.status === 'xml_unavailable' && payload.metadata) {
+        if (payload.pdfBase64) {
+          try {
+            const pdfBytes = decodeBase64ToBytes(payload.pdfBase64)
+            const pdfFile = new File(
+              [pdfBytes.buffer as ArrayBuffer],
+              `DANFE-${accessKey}.pdf`,
+              { type: 'application/pdf' },
+            )
+            const parsedPdf = await parseNfePdf(pdfFile)
+            if (parsedPdf.items.length > 0) {
+              const normalizedParsed: ParsedInvoiceData = {
+                ...parsedPdf,
+                accessKey: parsedPdf.accessKey || accessKey,
+                invoiceNumber:
+                  parsedPdf.invoiceNumber && parsedPdf.invoiceNumber !== '0'
+                    ? parsedPdf.invoiceNumber
+                    : payload.metadata.invoiceNumber || validation.invoiceNumber,
+                series:
+                  parsedPdf.series || payload.metadata.series || validation.series,
+                supplier: {
+                  ...parsedPdf.supplier,
+                  document:
+                    parsedPdf.supplier.document ||
+                    payload.metadata.supplierDocument ||
+                    validation.cnpj,
+                },
+              }
+
+              await this.recordHistory(organizationId, {
+                accessKey,
+                invoiceNumber: normalizedParsed.invoiceNumber,
+                series: normalizedParsed.series,
+                supplierName: normalizedParsed.supplier.name || null,
+                supplierDocument: normalizedParsed.supplier.document || validation.cnpj,
+                issuedAt: normalizedParsed.issuedAt || payload.metadata.issuedAt || null,
+                totalAmount: normalizedParsed.invoiceTotal ?? payload.metadata.totalAmount ?? 0,
+                provider: payload.provider || 'consulta_danfe',
+                status: 'consulted',
+                xmlAvailable: false,
+              })
+
+              return {
+                success: true,
+                data: {
+                  outcome: 'found_xml',
+                  provider: payload.provider || 'consulta_danfe',
+                  parsedData: normalizedParsed,
+                  xmlContent: '',
+                  metadata: {
+                    ...payload.metadata,
+                    invoiceNumber: normalizedParsed.invoiceNumber,
+                    series: normalizedParsed.series,
+                    supplierName: normalizedParsed.supplier.name,
+                    supplierDocument: normalizedParsed.supplier.document,
+                    totalAmount: normalizedParsed.invoiceTotal,
+                  },
+                },
+              }
+            }
+          } catch (pdfParseErr) {
+            logger.warn('Falha ao extrair itens do DANFE em PDF, exibindo opção manual', {
+              error: String(pdfParseErr),
+            })
+          }
+        }
+
         await this.recordHistory(organizationId, {
           accessKey,
           invoiceNumber: payload.metadata.invoiceNumber || validation.invoiceNumber,
