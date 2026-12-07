@@ -56,6 +56,7 @@ export type FiscalConsultResponse =
       metadata: FiscalConsultMetadata
       message: string
       reason?: string
+      pdfBase64?: string
     }
   | {
       outcome: 'already_imported'
@@ -277,6 +278,7 @@ export const fiscalInvoiceService = {
         code?: string
         provider?: string
         xmlContent?: string
+        pdfBase64?: string
         metadata?: FiscalConsultMetadata
         message?: string
         reason?: string
@@ -370,6 +372,7 @@ export const fiscalInvoiceService = {
             outcome: 'xml_unavailable',
             provider: payload.provider || 'focus_nfe',
             metadata: payload.metadata,
+            pdfBase64: payload.pdfBase64,
             message:
               payload.message ||
               'A nota foi identificada, mas o XML completo não está disponível para consulta. Você pode importar o arquivo XML manualmente.',

@@ -2,7 +2,7 @@
 // Executa validação, verificação de permissão multi-tenant, checagem de duplicidade
 // e comunicação com o provedor fiscal configurado sem expor credenciais ao frontend.
 
-type FiscalProviderId = 'focus_nfe' | 'nfe_io' | 'fiscal_api'
+type FiscalProviderId = 'focus_nfe' | 'nfe_io' | 'fiscal_api' | 'consulta_danfe'
 
 interface FiscalConsultMetadata {
   accessKey: string
@@ -26,6 +26,7 @@ type ProviderConsultResult =
       outcome: 'xml_unavailable'
       metadata: FiscalConsultMetadata
       reason: string
+      pdfBase64?: string
     }
   | {
       outcome: 'not_found'
@@ -245,6 +246,75 @@ async function consultFiscalApi(
   }
 }
 
+async function consultConsultaDanfe(
+  accessKey: string,
+  token?: string,
+  customUrl?: string,
+): Promise<ProviderConsultResult> {
+  const endpointUrl = (customUrl || 'https://consultadanfe.com/api/v1/consulta').replace(/\/+$/, '')
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  }
+  if (token && token.trim()) {
+    headers['X-Api-Key'] = token.trim()
+  }
+
+  const res = await fetch(endpointUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      chave: accessKey,
+      format: 'json',
+    }),
+  })
+
+  if (res.status === 404) {
+    return { outcome: 'not_found' }
+  }
+  if (res.status === 401 || res.status === 403) {
+    return {
+      outcome: 'unauthorized',
+      reason: 'Acesso não autorizado na API gratuita Consulta DANFE.',
+    }
+  }
+
+  const json = (await res.json().catch(() => ({}))) as Record<string, any>
+  if (!res.ok) {
+    const errMsg = String(json?.message || json?.error || '').trim()
+    if (res.status === 400 || errMsg.toLowerCase().includes('não encontrada') || errMsg.toLowerCase().includes('nao encontrada')) {
+      return { outcome: 'not_found' }
+    }
+    console.error('Consulta DANFE error:', res.status, errMsg)
+    return {
+      outcome: 'error',
+      reason: errMsg || 'Falha na comunicação com a API gratuita Consulta DANFE.',
+    }
+  }
+
+  const pdfBase64 = typeof json.pdf_base64 === 'string' ? json.pdf_base64 : undefined
+  const yy = accessKey.slice(2, 4)
+  const mm = accessKey.slice(4, 6)
+
+  const metadata: FiscalConsultMetadata = {
+    accessKey,
+    invoiceNumber: String(Number(accessKey.slice(25, 34))),
+    series: String(Number(accessKey.slice(22, 25))),
+    issuedAt: yy && mm ? `20${yy}-${mm}-01` : undefined,
+    supplierDocument: accessKey.slice(6, 20),
+    status: json.status ? String(json.status) : 'consulted',
+  }
+
+  return {
+    outcome: 'xml_unavailable',
+    metadata,
+    pdfBase64,
+    reason: pdfBase64
+      ? 'A API gratuita Consulta DANFE localizou a nota e gerou o PDF do DANFE, porém não fornece o XML completo (exigência da SEFAZ para certificado digital A1). Baixe o PDF ou importe o XML manualmente.'
+      : 'A API gratuita Consulta DANFE localizou a nota, mas o XML completo não está disponível sem certificado digital A1. Importe o XML manualmente.',
+  }
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Credentials', 'true')
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -316,7 +386,7 @@ export default async function handler(req: any, res: any) {
     const dbAuth = serviceRoleKey ? `Bearer ${serviceRoleKey}` : `Bearer ${userJwt}`
 
     const memberRes = await fetch(
-      `${supabaseUrl}/rest/v1/organization_members?organization_id=eq.${encodeURIComponent(organizationId)}&user_id=eq.${encodeURIComponent(userId)}&select=id,inventory_access_level&limit=1`,
+      `${supabaseUrl}/rest/v1/organization_members?organization_id=eq.${encodeURIComponent(organizationId)}&user_id=eq.${encodeURIComponent(userId)}&select=organization_id,user_id&limit=1`,
       {
         headers: {
           apikey: dbKey,
@@ -326,13 +396,15 @@ export default async function handler(req: any, res: any) {
     )
 
     if (!memberRes.ok) {
+      const errBody = await memberRes.text().catch(() => '')
+      console.error('Erro ao validar vínculo em organization_members:', memberRes.status, errBody)
       return res.status(403).json({
         code: 'FORBIDDEN',
         message: 'Não foi possível validar suas permissões nesta empresa.',
       })
     }
 
-    const memberRows = (await memberRes.json()) as Array<{ id: string; inventory_access_level?: number }>
+    const memberRows = (await memberRes.json()) as Array<{ organization_id: string; user_id: string }>
     if (!memberRows || memberRows.length === 0) {
       return res.status(403).json({
         code: 'FORBIDDEN',
@@ -360,13 +432,50 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // Consulta ao provedor fiscal configurado via variáveis de ambiente
-    const provider = ((process.env.FISCAL_PROVIDER || 'focus_nfe').trim().toLowerCase() ||
+    // Consulta configuração global do provedor fiscal (banco via /admin/system-settings ou variáveis de ambiente)
+    let provider = ((process.env.FISCAL_PROVIDER || 'focus_nfe').trim().toLowerCase() ||
       'focus_nfe') as FiscalProviderId
-    const fiscalToken = (process.env.FISCAL_API_TOKEN || '').trim()
-    const fiscalUrl = (process.env.FISCAL_API_URL || '').trim() || undefined
+    let fiscalToken = (process.env.FISCAL_API_TOKEN || '').trim()
+    let fiscalUrl = (process.env.FISCAL_API_URL || '').trim() || undefined
 
-    if (!fiscalToken) {
+    try {
+      const fiscalCfgRes = await fetch(`${supabaseUrl}/rest/v1/rpc/server_get_fiscal_api_settings`, {
+        method: 'POST',
+        headers: {
+          apikey: dbKey,
+          Authorization: dbAuth,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      })
+      if (fiscalCfgRes.ok) {
+        const cfg = (await fiscalCfgRes.json()) as {
+          provider?: string
+          api_token?: string
+          api_url?: string
+          is_active?: boolean
+        } | null
+        if (cfg && cfg.is_active !== false) {
+          const dbProvider = (cfg.provider || 'focus_nfe').trim().toLowerCase()
+          const hasToken = Boolean(cfg.api_token && cfg.api_token.trim())
+          if (dbProvider === 'consulta_danfe') {
+            provider = 'consulta_danfe'
+            fiscalToken = (cfg.api_token || '').trim()
+            fiscalUrl = cfg.api_url?.trim() || undefined
+          } else if (hasToken) {
+            if (dbProvider === 'focus_nfe' || dbProvider === 'nfe_io' || dbProvider === 'fiscal_api') {
+              provider = dbProvider
+            }
+            fiscalToken = cfg.api_token!.trim()
+            fiscalUrl = cfg.api_url?.trim() || undefined
+          }
+        }
+      }
+    } catch (cfgErr) {
+      console.warn('Falha ao consultar server_get_fiscal_api_settings, usando variáveis de ambiente:', cfgErr)
+    }
+
+    if (provider !== 'consulta_danfe' && !fiscalToken) {
       return res.status(503).json({
         code: 'PROVIDER_NOT_CONFIGURED',
         provider,
@@ -376,7 +485,9 @@ export default async function handler(req: any, res: any) {
     }
 
     let result: ProviderConsultResult
-    if (provider === 'nfe_io') {
+    if (provider === 'consulta_danfe') {
+      result = await consultConsultaDanfe(accessKey, fiscalToken, fiscalUrl)
+    } else if (provider === 'nfe_io') {
       result = await consultNfeIo(accessKey, fiscalToken, fiscalUrl)
     } else if (provider === 'fiscal_api') {
       result = await consultFiscalApi(accessKey, fiscalToken, fiscalUrl)
@@ -398,8 +509,8 @@ export default async function handler(req: any, res: any) {
         status: 'xml_unavailable',
         provider,
         metadata: result.metadata,
-        message:
-          'A nota foi identificada, mas o XML completo não está disponível para consulta. Você pode importar o arquivo XML manualmente.',
+        pdfBase64: result.pdfBase64,
+        message: result.reason,
         reason: result.reason,
       })
     }

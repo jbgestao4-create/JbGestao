@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Barcode,
   CheckCircle2,
+  FileText,
   FileUp,
   Loader2,
   RotateCcw,
@@ -61,6 +62,7 @@ export function NfeBarcodeScannerStep({
   )
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null)
   const [partialMetadata, setPartialMetadata] = useState<FiscalConsultMetadata | null>(null)
+  const [danfePdfBase64, setDanfePdfBase64] = useState<string | null>(null)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const inFlightRef = useRef(false)
@@ -83,6 +85,7 @@ export function NfeBarcodeScannerStep({
     setUiState('validating')
     setFeedbackMessage(null)
     setPartialMetadata(null)
+    setDanfePdfBase64(null)
 
     const validation = validateNfeAccessKey(cleanKey)
     if (!validation.valid) {
@@ -128,6 +131,7 @@ export function NfeBarcodeScannerStep({
       if (data.outcome === 'xml_unavailable') {
         setUiState('xml_unavailable')
         setPartialMetadata(data.metadata)
+        setDanfePdfBase64(data.pdfBase64 || null)
         setFeedbackMessage(data.message)
         return
       }
@@ -153,6 +157,7 @@ export function NfeBarcodeScannerStep({
     setAccessKey(digitsOnly)
     setFeedbackMessage(null)
     setPartialMetadata(null)
+    setDanfePdfBase64(null)
 
     if (digitsOnly.length < 44) {
       lastConsultedKeyRef.current = null
@@ -184,6 +189,7 @@ export function NfeBarcodeScannerStep({
     setUiState('awaiting')
     setFeedbackMessage(null)
     setPartialMetadata(null)
+    setDanfePdfBase64(null)
     lastConsultedKeyRef.current = null
     inputRef.current?.focus()
   }
@@ -314,6 +320,27 @@ export function NfeBarcodeScannerStep({
 
           {(uiState === 'xml_unavailable' || uiState === 'provider_error') && (
             <div className="flex flex-wrap items-center gap-2 pl-6">
+              {danfePdfBase64 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const byteChars = atob(danfePdfBase64)
+                    const byteNumbers = new Array(byteChars.length)
+                    for (let i = 0; i < byteChars.length; i++) {
+                      byteNumbers[i] = byteChars.charCodeAt(i)
+                    }
+                    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' })
+                    const url = URL.createObjectURL(blob)
+                    window.open(url, '_blank', 'noopener,noreferrer')
+                  }}
+                  className="gap-1.5 bg-white"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  Abrir DANFE (PDF)
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"

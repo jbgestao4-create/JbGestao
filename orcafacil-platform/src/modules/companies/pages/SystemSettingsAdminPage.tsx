@@ -15,6 +15,7 @@ import {
   Monitor,
   AlertCircle,
   CreditCard,
+  FileText,
 } from 'lucide-react'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { isSystemOwner } from '@shared/utils/system-owner'
@@ -25,6 +26,7 @@ import {
   supportAiService,
 } from '@modules/suggestions/services/support-ai.service'
 import { MercadoPagoSettingsSection } from '../components/MercadoPagoSettingsSection'
+import { FiscalApiSettingsSection } from '../components/FiscalApiSettingsSection'
 
 const PRESET_TIMEOUTS = [
   { minutes: 1, label: '1 minuto', desc: 'Máxima restrição' },
@@ -197,6 +199,19 @@ export function SystemSettingsAdminPage() {
             <Headset className="w-4 h-4" />
             Diagnóstico IA & Suporte
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('fiscal')}
+            className={`px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'fiscal'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            API Fiscal (NF-e)
+          </button>
         </div>
       </div>
 
@@ -204,6 +219,9 @@ export function SystemSettingsAdminPage() {
 
       {/* ABA 1: MERCADO PAGO PIX AUTOMÁTICO */}
       {activeTab === 'pix' && <MercadoPagoSettingsSection />}
+
+      {/* ABA 4: INTEGRAÇÃO FISCAL NF-e */}
+      {activeTab === 'fiscal' && <FiscalApiSettingsSection />}
 
       {/* ABA 2: TEMPO DE BLOQUEIO POR INATIVIDADE */}
       {activeTab === 'inactivity' && (
