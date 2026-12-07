@@ -90,6 +90,12 @@
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-blue-500;
   }
+
+  /* Oculta o botão nativo de revelar/limpar senha do Edge/IE para evitar duplicidade */
+  input[type='password']::-ms-reveal,
+  input[type='password']::-ms-clear {
+    display: none;
+  }
 }
 
 /* ==========================================================================

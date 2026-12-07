@@ -61,6 +61,16 @@ export const siteAccessTrackerService = {
   async trackCurrentVisit(path: string = window.location.pathname): Promise<void> {
     if (typeof window === 'undefined') return
 
+    // Bloqueio preventivo (Guia ANPD): só coleta analytics se houver consentimento explícito
+    try {
+      const consentRaw = localStorage.getItem('controlesoft_cookie_consent_v1')
+      if (!consentRaw) return
+      const consent = JSON.parse(consentRaw) as { analytics?: boolean }
+      if (consent.analytics !== true) return
+    } catch {
+      return
+    }
+
     try {
       const now = Date.now()
       const lastTrackStr = sessionStorage.getItem(LOCAL_STORAGE_LAST_TRACK)

@@ -16,6 +16,8 @@ import { HeaderNotificationsButton } from '@shared/components/HeaderNotification
 import { OrganizationBillingBanner } from '@modules/organizations/components/OrganizationBillingBanner'
 import { OrganizationSuspensionGuard } from '@modules/organizations/components/OrganizationSuspensionGuard'
 import { TermsOfUseModal } from '@modules/dashboard/components/TermsOfUseModal'
+import { LegalUpdateGuard } from '@modules/legal/components/LegalUpdateGuard'
+import { Footer } from '@shared/components/Footer'
 import { suggestionService } from '@modules/suggestions/services/suggestion.service'
 import { formatUnreadSuggestionCount } from '@modules/suggestions/utils/suggestion.utils'
 import { siteAccessTrackerService } from '@shared/services/site-access-tracker.service'
@@ -904,12 +906,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
             }
           >
             {children}
+            <Footer className="mt-8 border-t border-gray-200 dark:border-slate-800 pt-4 pb-6 print:hidden" />
             <div className="print:hidden">
               <UpcomingBillsAlertModal />
               <FeedbackWidget />
               <SystemNotificationModal />
               <OrganizationSuspensionGuard />
               <TermsOfUseModal />
+              <LegalUpdateGuard />
             </div>
           </div>
         </div>

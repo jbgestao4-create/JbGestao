@@ -243,6 +243,30 @@ export const PrivacyPolicyPage = lazy(() =>
   })),
 )
 
+export const TermsOfUsePage = lazy(() =>
+  import('@modules/legal/pages/TermsOfUsePage').then((module) => ({
+    default: module.TermsOfUsePage,
+  })),
+)
+
+export const PrivacyPolicyLegalPage = lazy(() =>
+  import('@modules/legal/pages/PrivacyPolicyLegalPage').then((module) => ({
+    default: module.PrivacyPolicyLegalPage,
+  })),
+)
+
+export const CookiePolicyPage = lazy(() =>
+  import('@modules/legal/pages/CookiePolicyPage').then((module) => ({
+    default: module.CookiePolicyPage,
+  })),
+)
+
+export const DpaPage = lazy(() =>
+  import('@modules/legal/pages/DpaPage').then((module) => ({
+    default: module.DpaPage,
+  })),
+)
+
 export const SiteAccessAnalyticsPage = lazy(() =>
   import('@modules/companies/pages/SiteAccessAnalyticsPage').then((module) => ({
     default: module.SiteAccessAnalyticsPage,

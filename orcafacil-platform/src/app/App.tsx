@@ -8,6 +8,7 @@ import { ThemeProvider } from '@shared/context/ThemeContext'
 import { ThemeColorProvider } from '@shared/context/ThemeColorContext'
 import { BrandLoadingScreen } from '@shared/components/BrandLoadingScreen'
 import { AuditLoggerProvider } from '@shared/hooks/useAuditLogger'
+import { CookieConsentProvider } from '@modules/legal/context/CookieConsentContext'
 
 export function App() {
   return (
@@ -17,9 +18,11 @@ export function App() {
           <OrganizationProvider>
             <ModuleAccessProvider>
               <AuditLoggerProvider>
-                <Suspense fallback={<BrandLoadingScreen message="Carregando aplicação..." />}>
-                  <RouterProvider router={router} />
-                </Suspense>
+                <CookieConsentProvider>
+                  <Suspense fallback={<BrandLoadingScreen message="Carregando aplicação..." />}>
+                    <RouterProvider router={router} />
+                  </Suspense>
+                </CookieConsentProvider>
               </AuditLoggerProvider>
             </ModuleAccessProvider>
           </OrganizationProvider>

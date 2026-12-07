@@ -25,6 +25,7 @@ import { SystemMaintenanceScreen } from '@shared/components/SystemMaintenanceScr
 import { userSessionService } from '@shared/services/user-session.service'
 import { calculateCompanyLicenseStatus } from '@modules/companies/utils/license.utils'
 import { PixPaymentCheckoutModal } from '@modules/companies/components/PixPaymentCheckoutModal'
+import { Footer } from '@shared/components/Footer'
 
 export function LoginPage() {
   const { user, sessionNotice, clearSessionNotice, signIn, signOut } = useAuth()
@@ -607,14 +608,14 @@ export function LoginPage() {
             <p className="mt-6 text-center text-xs leading-5 text-slate-400">
               Ao entrar, você concorda com nossos{' '}
               <Link
-                to="/politica-de-privacidade?tab=terms"
+                to="/legal/termos-de-uso"
                 className="font-semibold text-blue-400 hover:text-blue-300 hover:underline"
               >
                 Termos de Uso
               </Link>{' '}
               e com a{' '}
               <Link
-                to="/politica-de-privacidade"
+                to="/legal/privacidade"
                 className="font-semibold text-blue-400 hover:text-blue-300 hover:underline"
               >
                 Política de Privacidade (LGPD)
@@ -624,23 +625,7 @@ export function LoginPage() {
           </div>
         </div>
 
-        <footer className="w-full max-w-[600px] py-6 text-center text-xs leading-5 text-slate-400">
-          <span>© 2026 DIRECT GEST — SISTEMA DE GESTÃO. Todos os direitos reservados.</span>
-          <span className="mx-2 hidden sm:inline">|</span>
-          <Link
-            to="/politica-de-privacidade?tab=terms"
-            className="block sm:inline font-medium text-slate-400 hover:text-blue-400 hover:underline"
-          >
-            Termos de Uso
-          </Link>
-          <span className="mx-2 hidden sm:inline">|</span>
-          <Link
-            to="/politica-de-privacidade"
-            className="block sm:inline font-medium text-slate-400 hover:text-blue-400 hover:underline"
-          >
-            Política de Privacidade e LGPD
-          </Link>
-        </footer>
+        <Footer variant="dark" className="w-full max-w-[600px] py-6" />
 
         {/* Modal de Pagamento de Licença via PIX - Liberação Imediata (Item 2) */}
         <PixPaymentCheckoutModal

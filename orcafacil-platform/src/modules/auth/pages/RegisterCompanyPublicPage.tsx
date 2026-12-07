@@ -44,6 +44,10 @@ import {
 import { validatePasswordStrength } from '@shared/utils/password-validator'
 import { contractService } from '@modules/companies/services/contract.service'
 import { planTermsService } from '@shared/services/plan-terms.service'
+import { supabase } from '@app/config/supabase'
+import { legalComplianceService } from '@modules/legal/services/legal-compliance.service'
+import { legalConfig } from '@shared/config/legal'
+import { Footer } from '@shared/components/Footer'
 
 function PasswordRequirementsChecklist({ password }: { password: string }) {
   const result = validatePasswordStrength(password)
@@ -109,6 +113,7 @@ export function RegisterCompanyPublicPage() {
   const [adminConfirmPassword, setAdminConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [acceptedLegalDocuments, setAcceptedLegalDocuments] = useState(false)
 
   // 3. Plano que está sendo adquirido
   const [plans, setPlans] = useState<AccessPlan[]>(SYSTEM_DEFAULT_ACCESS_PLANS)
@@ -333,6 +338,13 @@ export function RegisterCompanyPublicPage() {
       return
     }
 
+    if (!acceptedLegalDocuments) {
+      setError(
+        'É obrigatório ler e concordar com os Termos de Uso, Política de Privacidade e o Acordo de Processamento de Dados (DPA).',
+      )
+      return
+    }
+
     const passwordStrength = validatePasswordStrength(adminPassword)
     if (!passwordStrength.isValid) {
       setError(
@@ -400,6 +412,24 @@ export function RegisterCompanyPublicPage() {
     })
 
     if (loginRes.success) {
+      try {
+        const { data: userRes } = await supabase.auth.getUser()
+        if (userRes?.user?.id) {
+          await legalComplianceService.recordLegalAcceptances({
+            userId: userRes.user.id,
+            organizationId: res.data.organizationId,
+            acceptanceMethod: 'signup_checkbox',
+          })
+          await legalComplianceService.recordSecurityEvent(
+            'user_signup_completed',
+            res.data.organizationId,
+            { planName: selectedPlan.name },
+          )
+        }
+      } catch {
+        // non-blocking
+      }
+
       try {
         const planTerm = await planTermsService.getTermForPlan(selectedPlan.id)
         const trialEndDate = new Date()
@@ -954,6 +984,47 @@ export function RegisterCompanyPublicPage() {
                 </p>
               </div>
 
+              {/* Aceite Obrigatório LGPD (desmarcado por padrão) */}
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-700 cursor-pointer hover:border-blue-300 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={acceptedLegalDocuments}
+                  onChange={(e) => setAcceptedLegalDocuments(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600 cursor-pointer"
+                  required
+                />
+                <span className="leading-relaxed">
+                  Li e concordo com os{' '}
+                  <Link
+                    to="/legal/termos-de-uso"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-blue-600 hover:underline"
+                  >
+                    Termos de Uso
+                  </Link>
+                  ,{' '}
+                  <Link
+                    to="/legal/privacidade"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-blue-600 hover:underline"
+                  >
+                    Política de Privacidade
+                  </Link>{' '}
+                  e o{' '}
+                  <Link
+                    to="/legal/dpa"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-blue-600 hover:underline"
+                  >
+                    Acordo de Processamento de Dados (DPA)
+                  </Link>{' '}
+                  do {legalConfig.platformName}.
+                </span>
+              </label>
+
               {/* Botão de Finalização */}
               <div className="pt-2">
                 <Button
@@ -974,7 +1045,7 @@ export function RegisterCompanyPublicPage() {
                   )}
                 </Button>
                 <p className="text-center text-[11px] text-slate-500 mt-2">
-                  Ao criar a conta, você poderá ler e concordar com o Termo de Adesão e Política de Privacidade no primeiro login.
+                  Registro seguro de consentimento com data, hora UTC e rastreabilidade (Art. 8º, § 2º da LGPD).
                 </p>
               </div>
             </form>
@@ -992,9 +1063,7 @@ export function RegisterCompanyPublicPage() {
         </div>
       </div>
 
-      <footer className="w-full max-w-5xl py-6 text-center text-xs text-slate-400">
-        © 2026 DIRECT GEST — SISTEMA DE GESTÃO. Todos os direitos reservados.
-      </footer>
+      <Footer variant="dark" className="w-full max-w-5xl py-6" />
     </main>
   )
 }

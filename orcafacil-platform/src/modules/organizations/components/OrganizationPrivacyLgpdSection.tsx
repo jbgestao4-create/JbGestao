@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileCheck2,
   FileSpreadsheet,
   Lock,
   Mail,
@@ -14,6 +15,12 @@ import {
   Trash2,
 } from 'lucide-react'
 import { supabase } from '@app/config/supabase'
+import { useAuth } from '@modules/auth/context/AuthContext'
+import { legalConfig } from '@shared/config/legal'
+import {
+  legalComplianceService,
+  type UserLegalAcceptanceRecord,
+} from '@modules/legal/services/legal-compliance.service'
 import { Card, CardContent, CardHeader } from '@shared/components/ui/Card'
 import { Button } from '@shared/components/ui/Button'
 import { Input } from '@shared/components/ui/Input'
@@ -72,8 +79,32 @@ export function OrganizationPrivacyLgpdSection({
   userEmail,
   userName,
 }: OrganizationPrivacyLgpdSectionProps) {
+  const { user } = useAuth()
   const canManagePrivacy = userRole === 'owner' || userRole === 'admin'
   const storageKey = organization ? `lgpd_deletion_schedule_${organization.id}` : ''
+
+  const [legalAcceptances, setLegalAcceptances] = useState<UserLegalAcceptanceRecord[]>([])
+  const [isLoadingAcceptances, setIsLoadingAcceptances] = useState(false)
+
+  useEffect(() => {
+    if (!user?.id) {
+      setLegalAcceptances([])
+      return
+    }
+    let isMounted = true
+    setIsLoadingAcceptances(true)
+    void legalComplianceService
+      .getUserAcceptances(user.id)
+      .then((rows) => {
+        if (isMounted) setLegalAcceptances(rows)
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingAcceptances(false)
+      })
+    return () => {
+      isMounted = false
+    }
+  }, [user?.id])
 
   const [isExportingJson, setIsExportingJson] = useState(false)
   const [isExportingCsvModule, setIsExportingCsvModule] = useState<string | null>(null)
@@ -211,10 +242,8 @@ export function OrganizationPrivacyLgpdSection({
     e.preventDefault()
     if (!canManagePrivacy) return
 
-    if (confirmSlugInput.trim().toLowerCase() !== organization.slug.toLowerCase()) {
-      setDeletionError(
-        `Digite exatamente o identificador "${organization.slug}" para confirmar o agendamento.`,
-      )
+    if (confirmSlugInput.trim().toUpperCase() !== 'EXCLUIR') {
+      setDeletionError('Digite exatamente "EXCLUIR" para confirmar o encerramento da conta.')
       return
     }
 
@@ -258,6 +287,11 @@ export function OrganizationPrivacyLgpdSection({
       if (storageKey) {
         localStorage.setItem(storageKey, JSON.stringify(scheduleObj))
       }
+      await legalComplianceService.recordSecurityEvent(
+        'account_deletion_requested',
+        organization.id,
+        { protocol },
+      )
       setDeletionSchedule(scheduleObj)
       setShowDeletionModal(false)
       setConfirmSlugInput('')
@@ -297,12 +331,12 @@ export function OrganizationPrivacyLgpdSection({
           </div>
 
           <Link
-            to="/politica-de-privacidade"
+            to="/legal/privacidade"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition"
           >
-            <span>Ler Política de Privacidade v2.0</span>
+            <span>Ler Política de Privacidade v{legalConfig.documentsVersion.privacy}</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </CardHeader>
@@ -508,11 +542,11 @@ export function OrganizationPrivacyLgpdSection({
                   Revogar Solicitação de Exclusão
                 </Button>
                 <a
-                  href={`mailto:controlesoft@outlook.com?subject=${encodeURIComponent(`Protocolo ${deletionSchedule.protocol} - Exclusão LGPD (${organization.name})`)}`}
+                  href={`mailto:${legalConfig.dpoEmail}?subject=${encodeURIComponent(`Protocolo ${deletionSchedule.protocol} - Exclusão LGPD (${organization.name})`)}`}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 underline"
                 >
                   <Mail className="h-3.5 w-3.5" />
-                  Contatar DPO (controlesoft@outlook.com)
+                  Contatar DPO ({legalConfig.dpoEmail})
                 </a>
               </div>
             </div>
@@ -589,12 +623,12 @@ export function OrganizationPrivacyLgpdSection({
               </div>
 
               <Input
-                label={`Digite "${organization.slug}" para confirmar *`}
+                label='Digite "EXCLUIR" para confirmar *'
                 value={confirmSlugInput}
                 onChange={(e) => setConfirmSlugInput(e.target.value)}
-                placeholder={organization.slug}
+                placeholder="EXCLUIR"
                 required
-                helperText="Após a solicitação, a conta entrará no período de carência legal (30 a 90 dias) antes da eliminação definitiva."
+                helperText="Dados operacionais entram em carência de 30 a 90 dias antes da eliminação definitiva. Logs de acesso (6 meses - Marco Civil) e registros fiscais (5 anos) são retidos por obrigação legal."
               />
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
@@ -618,6 +652,72 @@ export function OrganizationPrivacyLgpdSection({
           </div>
         </div>
       )}
+
+      {/* 4. HISTÓRICO DE ACEITES LEGAIS & CONTATO DIRETO DO DPO */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-gray-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-2 text-emerald-600 dark:text-emerald-400">
+              <FileCheck2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">
+                Histórico de Documentos Legais Aceitos &amp; Canal do DPO
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-slate-400">
+                Registro imutável dos seus consentimentos (Art. 8º, § 2º da LGPD)
+              </p>
+            </div>
+          </div>
+
+          <a
+            href={`mailto:${legalConfig.dpoEmail}?subject=${encodeURIComponent(`Solicitação LGPD — ${organization.name}`)}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition"
+          >
+            <Mail className="h-3.5 w-3.5 text-blue-600" />
+            Contatar DPO ({legalConfig.dpoEmail})
+          </a>
+        </CardHeader>
+
+        <CardContent className="p-5">
+          {isLoadingAcceptances ? (
+            <p className="text-xs text-gray-500">Carregando histórico de aceites...</p>
+          ) : legalAcceptances.length === 0 ? (
+            <p className="text-xs text-gray-500">
+              Nenhum aceite registrado na tabela imutável para este usuário até o momento.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-800">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-gray-50 dark:bg-slate-800/70 text-gray-700 dark:text-slate-300 font-semibold">
+                  <tr>
+                    <th className="p-3 border-b border-gray-200 dark:border-slate-800">Documento</th>
+                    <th className="p-3 border-b border-gray-200 dark:border-slate-800">Versão</th>
+                    <th className="p-3 border-b border-gray-200 dark:border-slate-800">Data e Hora</th>
+                    <th className="p-3 border-b border-gray-200 dark:border-slate-800">Método</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 dark:divide-slate-800">
+                  {legalAcceptances.map((acc) => (
+                    <tr key={acc.id}>
+                      <td className="p-3 font-medium text-gray-900 dark:text-white">
+                        {acc.document_slug}
+                      </td>
+                      <td className="p-3 font-mono">v{acc.document_version}</td>
+                      <td className="p-3">
+                        {new Date(acc.accepted_at).toLocaleString('pt-BR')}
+                      </td>
+                      <td className="p-3 text-gray-500 dark:text-slate-400">
+                        {acc.acceptance_method}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -29,6 +29,8 @@ import { contractService } from '@modules/companies/services/contract.service'
 import type { AccessPlan } from '@modules/companies/services/access-plan.service'
 import { termsAcceptanceService } from '@shared/services/terms-acceptance.service'
 import { planTermsService, type PlanTermConfig } from '@shared/services/plan-terms.service'
+import { legalComplianceService } from '@modules/legal/services/legal-compliance.service'
+import { legalConfig } from '@shared/config/legal'
 import { Button } from '@shared/components/ui/Button'
 import { formatCurrency } from '@shared/utils/monetary'
 import { formatPhoneNumber } from '@shared/utils/phone'
@@ -492,6 +494,18 @@ export function PlanTrialSignupModal({
       }
 
       if (hasActiveSession) {
+        try {
+          const { data: userRes } = await supabase.auth.getUser()
+          if (userRes?.user?.id) {
+            await legalComplianceService.recordLegalAcceptances({
+              userId: userRes.user.id,
+              organizationId: createdOrgId,
+              acceptanceMethod: 'signup_checkbox',
+            })
+          }
+        } catch {
+          // non-blocking
+        }
         await reloadOrganizations()
       }
 
@@ -992,15 +1006,35 @@ export function PlanTrialSignupModal({
                     required
                   />
                   <span className="leading-relaxed">
-                    Li e aprovo integralmente o <strong>Termo de Adesão do {currentPlan.name} (v{planTerm?.version || '2.0'})</strong> e a{' '}
+                    Li e concordo integralmente com o{' '}
+                    <strong>Termo de Adesão do {currentPlan.name} (v{planTerm?.version || '2.0'})</strong>, os{' '}
                     <Link
-                      to="/politica-de-privacidade"
+                      to="/legal/termos-de-uso"
                       target="_blank"
+                      rel="noreferrer"
                       className="font-bold text-blue-600 hover:underline"
                     >
-                      Política de Privacidade e Proteção de Dados (LGPD)
+                      Termos de Uso
+                    </Link>
+                    , a{' '}
+                    <Link
+                      to="/legal/privacidade"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-blue-600 hover:underline"
+                    >
+                      Política de Privacidade (LGPD)
                     </Link>{' '}
-                    da plataforma Direct Gest — Sistema de Gestão.
+                    e o{' '}
+                    <Link
+                      to="/legal/dpa"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-blue-600 hover:underline"
+                    >
+                      Acordo de Processamento de Dados (DPA)
+                    </Link>{' '}
+                    do {legalConfig.platformName}.
                   </span>
                 </label>
 

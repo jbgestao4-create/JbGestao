@@ -1,6 +1,8 @@
 import { useLayoutEffect } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
+import { CookieConsentBanner } from '@modules/legal/components/CookieConsentBanner'
+import { CookiePreferencesModal } from '@modules/legal/components/CookiePreferencesModal'
 import { ProtectedRoute } from './ProtectedRoute'
 import { RequireModule } from './RequireModule'
 import { RequireDashboardModule } from './RequireDashboardModule'
@@ -49,6 +51,10 @@ import {
   SystemNotificationsAdminPage,
   SystemUpdatesAdminPage,
   PrivacyPolicyPage,
+  TermsOfUsePage,
+  PrivacyPolicyLegalPage,
+  CookiePolicyPage,
+  DpaPage,
   PresentationPage,
   RegisterCompanyPublicPage,
   SiteAccessAnalyticsPage,
@@ -70,7 +76,13 @@ function RootRoute() {
     document.body.scrollTop = 0
   }, [location.pathname, location.search])
 
-  return <Outlet />
+  return (
+    <>
+      <Outlet />
+      <CookieConsentBanner />
+      <CookiePreferencesModal />
+    </>
+  )
 }
 
 export const router = createBrowserRouter([
@@ -104,8 +116,24 @@ export const router = createBrowserRouter([
     element: <LoginPage />,
   },
   {
+    path: '/legal/termos-de-uso',
+    element: <TermsOfUsePage />,
+  },
+  {
+    path: '/legal/privacidade',
+    element: <PrivacyPolicyLegalPage />,
+  },
+  {
+    path: '/legal/cookies',
+    element: <CookiePolicyPage />,
+  },
+  {
+    path: '/legal/dpa',
+    element: <DpaPage />,
+  },
+  {
     path: '/privacy',
-    element: <PrivacyPolicyPage />,
+    element: <Navigate to="/legal/privacidade" replace />,
   },
   {
     path: '/politica-de-privacidade',
@@ -113,7 +141,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '/terms',
-    element: <Navigate to="/politica-de-privacidade?tab=terms" replace />,
+    element: <Navigate to="/legal/termos-de-uso" replace />,
   },
   {
     path: '/cadastrar-empresa',

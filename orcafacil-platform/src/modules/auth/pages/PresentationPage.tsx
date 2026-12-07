@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
@@ -32,6 +32,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useAuth } from '@modules/auth/context/AuthContext'
+import { Footer } from '@shared/components/Footer'
 import { ALL_PLATFORM_DASHBOARD_MODULES } from '@modules/companies/services/company-management.service'
 import {
   accessPlanService,
@@ -186,8 +187,6 @@ export function PresentationPage() {
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<
     'pdv' | 'os' | 'cash' | 'inventory' | 'reports'
   >('pdv')
-  // Carrossel do PDV: 0 = captura da tela do PDV, 1 = painel de venda
-  const [pdvSlide, setPdvSlide] = useState<0 | 1>(0)
   // Carrossel de O.S. & Orçamentos: 0 = captura da listagem de O.S., 1 = painel de O.S.
   const [osSlide, setOsSlide] = useState<0 | 1>(0)
   const [showComparisonTable, setShowComparisonTable] = useState(false)
@@ -196,22 +195,6 @@ export function PresentationPage() {
   // Modal de escolha de plano e cadastro com 1 mês grátis
   const [isSignupModalOpen, setIsSignupModalOpen] = useState(false)
   const [selectedPlanForSignup, setSelectedPlanForSignup] = useState<AccessPlan | null>(null)
-
-  // Primeira troca em 4s; depois alterna a cada 3s
-  const pdvSlideCycled = useRef(false)
-  useEffect(() => {
-    if (activeShowcaseTab !== 'pdv') {
-      pdvSlideCycled.current = false
-      setPdvSlide(0)
-      return
-    }
-    const delay = pdvSlideCycled.current ? 3000 : 4000
-    const timer = window.setTimeout(() => {
-      pdvSlideCycled.current = true
-      setPdvSlide((current) => (current === 0 ? 1 : 0))
-    }, delay)
-    return () => window.clearTimeout(timer)
-  }, [activeShowcaseTab, pdvSlide])
 
   // Rotação automática das abas do showcase: a cada 8 segundos avança para a próxima
   // (PDV → O.S. → Caixa → Estoque → Relatórios → PDV). O clique manual reinicia o tempo.
@@ -663,85 +646,15 @@ export function PresentationPage() {
                       </ul>
                     </div>
 
-                    <div className="w-full lg:col-span-7 grid">
-                    <div
-                      aria-hidden={pdvSlide !== 0}
-                      className={`col-start-1 row-start-1 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden transition-opacity duration-700 ${
-                        pdvSlide === 0 ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                      }`}
-                    >
-                      <img
-                        src="/showcase-pdv-venda.png"
-                        alt="Tela de Frente de Caixa PDV do sistema comercial Direct Gest — Sistema de Gestão com leitor de código de barras, carrinho de vendas e finalização de pagamento"
-                        className="h-full w-full object-contain bg-white"
-                        loading="lazy"
-                      />
-                    </div>
-                    <div
-                      aria-hidden={pdvSlide !== 1}
-                      className={`col-start-1 row-start-1 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4 overflow-hidden transition-opacity duration-700 ${
-                        pdvSlide === 1 ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                      }`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div>
-                          <span className="text-[10px] sm:text-[11px] font-bold uppercase text-blue-600">
-                            Terminal PDV #01 • Operador Ativo
-                          </span>
-                          <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                            Cupom de Venda #2026-0842
-                          </h4>
-                        </div>
-                        <span className="self-start sm:self-auto rounded-lg bg-emerald-50 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-emerald-700 border border-emerald-200">
-                          F2 Finalizar Venda
-                        </span>
+                    <div className="w-full lg:col-span-7">
+                      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                        <img
+                          src="/showcase-pdv-venda.png"
+                          alt="Tela de Frente de Caixa PDV do sistema comercial Direct Gest — Sistema de Gestão com leitor de código de barras, carrinho de vendas e finalização de pagamento"
+                          className="h-full w-full object-contain bg-white"
+                          loading="lazy"
+                        />
                       </div>
-
-                      <div className="space-y-2 text-xs">
-                        {[
-                          { code: 'PRD-0014', name: 'Kit Revisão Sintético 5W30 + Filtro', qty: '1 UN', total: 'R$ 249,90' },
-                          { code: 'PRD-0089', name: 'Pastilha de Freio Cerâmica Dianteira', qty: '1 JG', total: 'R$ 185,00' },
-                          { code: 'SRV-0012', name: 'Mão de Obra Substituição e Alinhamento', qty: '1 SV', total: 'R$ 120,00' },
-                        ].map((item) => (
-                          <div
-                            key={item.code}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 rounded-xl bg-slate-50 px-3 sm:px-3.5 py-2 sm:py-2.5 border border-slate-200/70"
-                          >
-                            <div className="min-w-0">
-                              <span className="font-mono text-[10px] font-bold text-blue-600 mr-1.5 sm:mr-2">
-                                {item.code}
-                              </span>
-                              <span className="font-semibold text-slate-800 break-words">{item.name}</span>
-                            </div>
-                            <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0 text-right">
-                              <span className="text-slate-500 text-[11px] sm:text-xs">{item.qty}</span>
-                              <span className="font-bold text-slate-900 text-xs sm:text-sm">{item.total}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 pt-1 sm:pt-2">
-                        <div className="rounded-xl bg-slate-50 p-2.5 sm:p-3 border border-slate-200 flex sm:flex-col justify-between items-center sm:items-start">
-                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                            Subtotal
-                          </span>
-                          <span className="text-sm sm:text-base font-bold text-slate-800">R$ 554,90</span>
-                        </div>
-                        <div className="rounded-xl bg-emerald-50 p-2.5 sm:p-3 border border-emerald-200 flex sm:flex-col justify-between items-center sm:items-start">
-                          <span className="text-[10px] font-bold uppercase text-emerald-700 block">
-                            Pagamento
-                          </span>
-                          <span className="text-sm sm:text-base font-bold text-emerald-800">PIX Instantâneo</span>
-                        </div>
-                        <div className="rounded-xl bg-blue-600 p-2.5 sm:p-3 text-white flex sm:flex-col justify-between items-center sm:items-start">
-                          <span className="text-[10px] font-bold uppercase text-blue-200 block">
-                            Total Líquido
-                          </span>
-                          <span className="text-sm sm:text-base font-black">R$ 554,90</span>
-                        </div>
-                      </div>
-                    </div>
                     </div>
                   </div>
                 )}
@@ -1699,15 +1612,6 @@ export function PresentationPage() {
             >
               Planos & Teste Grátis
             </button>
-            <Link
-              to="/politica-de-privacidade?tab=terms"
-              className="hover:text-white transition-colors"
-            >
-              Termos de Uso (v2.0)
-            </Link>
-            <Link to="/politica-de-privacidade" className="hover:text-white transition-colors">
-              Política de Privacidade (LGPD)
-            </Link>
             <a
               href="https://wa.me/5531986848490"
               target="_blank"
@@ -1717,6 +1621,9 @@ export function PresentationPage() {
               Suporte WhatsApp
             </a>
           </div>
+        </div>
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-6 pt-6 border-t border-slate-800">
+          <Footer variant="dark" />
         </div>
       </footer>
 
