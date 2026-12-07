@@ -92,14 +92,41 @@ export interface ParsedInvoiceData {
   rawFileType: 'pdf' | 'xml'
 }
 
-function parsePtBrNumber(val: string | undefined): number {
+function parsePtBrNumber(val: string | undefined, preferDotDecimal = false): number {
   if (!val) return 0
-  const cleaned = val
-    .trim()
-    .replace(/[R$\s]/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.')
-  const num = parseFloat(cleaned)
+  const raw = val.trim().replace(/[R$\s]/g, '')
+  if (!raw) return 0
+
+  const hasComma = raw.includes(',')
+  const hasDot = raw.includes('.')
+
+  let normalized = raw
+  if (hasComma && hasDot) {
+    // O último separador define a casa decimal (ex: 1.952,37 vs 1,952.370000)
+    if (raw.lastIndexOf(',') > raw.lastIndexOf('.')) {
+      normalized = raw.replace(/\./g, '').replace(',', '.')
+    } else {
+      normalized = raw.replace(/,/g, '')
+    }
+  } else if (hasComma) {
+    normalized = raw.replace(',', '.')
+  } else if (hasDot) {
+    const dotParts = raw.split('.')
+    if (
+      !preferDotDecimal &&
+      dotParts.length === 2 &&
+      dotParts[1].length === 3 &&
+      dotParts[0].length <= 3 &&
+      Number(dotParts[0]) > 0
+    ) {
+      // Ambíguo como "1.000" — se não for estilo en-US, trata "." como milhar apenas se não parecer decimal
+      normalized = raw.replace(/\./g, '')
+    } else if (dotParts.length > 2) {
+      normalized = raw.replace(/\./g, '')
+    }
+  }
+
+  const num = parseFloat(normalized)
   return isNaN(num) ? 0 : num
 }
 
@@ -224,15 +251,16 @@ export async function parseNfeXml(xmlContent: string): Promise<ParsedInvoiceData
 
 export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceData> {
   const doc = await pdfjsLib.getDocument({ data: pdfData }).promise
-  
-  // Extract text and 2D spatial coordinates for each page
+
   interface TextItem {
     str: string
     x: number
     y: number
+    page: number
   }
 
   const allLines: string[] = []
+  const pageRows: Array<{ page: number; y: number; items: TextItem[] }> = []
   let fullPlainText = ''
 
   for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
@@ -244,8 +272,10 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
       .map((it) => ({
         str: it.str,
         x: it.transform[4],
-        y: Math.round(it.transform[5] / 3) * 3, // Snap Y to lines
+        y: Math.round(it.transform[5] / 3) * 3,
+        page: pageNum,
       }))
+      .filter((it) => it.str.trim().length > 0)
 
     fullPlainText += ' ' + rawItems.map((i) => i.str).join(' ')
 
@@ -258,6 +288,7 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
     const sortedY = Array.from(yMap.keys()).sort((a, b) => b - a)
     for (const y of sortedY) {
       const row = yMap.get(y)!.sort((a, b) => a.x - b.x)
+      pageRows.push({ page: pageNum, y, items: row })
       const line = row
         .map((r) => r.str.trim())
         .filter(Boolean)
@@ -265,6 +296,10 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
       if (line) allLines.push(line)
     }
   }
+
+  // Detecta se o PDF usa ponto como separador decimal (ex: SAP/Samsung: 1,952.370000 ou 1952.37)
+  const preferDotDecimal =
+    /\d,\d{3}\.\d{2,}/.test(fullPlainText) || /\b\d+\.\d{2}\b/.test(fullPlainText)
 
   // 1. Chave de acesso (44 dígitos contínuos ou espaçados)
   const chaveMatch = fullPlainText.match(
@@ -360,6 +395,26 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
     }
   }
 
+  // Fallback para DANFEs sem título "IDENTIFICAÇÃO DO EMITENTE" (ex: Samsung/SAP)
+  if (!supplierName) {
+    const danfeIdx = allLines.findIndex((l) => /\bDANFE\b/i.test(l))
+    const searchLimit = danfeIdx !== -1 ? Math.min(allLines.length, danfeIdx + 4) : Math.min(allLines.length, 20)
+    for (let idx = 0; idx < searchLimit; idx++) {
+      const parts = allLines[idx].split('|').map((p) => p.trim()).filter(Boolean)
+      for (const part of parts) {
+        if (
+          part.length >= 6 &&
+          !/^(DANFE|DOCUMENTO|NF-?E|I+|RECEBEMOS|DATA|CONTROLE|CHAVE|0\s*-|1\s*-)/i.test(part) &&
+          !/^\d+$/.test(part)
+        ) {
+          supplierName = part
+          break
+        }
+      }
+      if (supplierName) break
+    }
+  }
+
   if (!supplierName) {
     if (derivedCnpj === '37947783000125') supplierName = 'LT COMERCIO ATACADISTA TSHIRT EIRELI'
     else if (derivedCnpj === '05570714000825') supplierName = 'KABUM COMERCIO ELETRONICO S.A'
@@ -371,167 +426,437 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
   let productsTotal = 0
   let invoiceTotal = 0
   const vTotalMatch = fullPlainText.match(/V(?:ALOR|\.)\s*TOTAL\s*(?:DA\s*)?NOTA\s*(?:R\$\s*)?([\d.,]+)/i)
-  if (vTotalMatch) invoiceTotal = parsePtBrNumber(vTotalMatch[1])
+  if (vTotalMatch) invoiceTotal = parsePtBrNumber(vTotalMatch[1], preferDotDecimal)
 
   const vProdMatch = fullPlainText.match(/V(?:ALOR|\.)\s*TOTAL\s*(?:DOS\s*)?PRODUTOS\s*(?:R\$\s*)?([\d.,]+)/i)
-  if (vProdMatch) productsTotal = parsePtBrNumber(vProdMatch[1])
+  if (vProdMatch) productsTotal = parsePtBrNumber(vProdMatch[1], preferDotDecimal)
 
-  // Extração dos Produtos (Tabela DADOS DO PRODUTO / SERVIÇO)
+  // Extração dos Produtos por Colunas 2D (suporta layout tradicional, SAP/Samsung e 2026 IBS/CBS)
   const items: ParsedInvoiceItem[] = []
-  let inProductsSection = false
+
+  interface ColBounds {
+    codeEnd: number
+    descStart: number
+    descEnd: number
+    ncmStart?: number
+    ncmEnd?: number
+    cstCfopStart?: number
+    cstCfopEnd?: number
+    qtyUnitStart: number
+    qtyUnitEnd: number
+    unitPriceStart: number
+    unitPriceEnd: number
+    totalPriceStart: number
+    totalPriceEnd: number
+    taxStart: number
+  }
+
+  let inProducts = false
+  let colBounds: ColBounds | null = null
   let currentItem: Partial<ParsedInvoiceItem> | null = null
 
-  for (let i = 0; i < allLines.length; i++) {
-    const line = allLines[i]
+  const flushCurrentItem = () => {
+    if (currentItem && currentItem.name && (currentItem.unitCost || currentItem.totalCost || currentItem.quantity)) {
+      items.push(finishItem(currentItem, items.length))
+    }
+    currentItem = null
+  }
+
+  const detectColumnsFromHeader = (rowItems: TextItem[]): ColBounds | null => {
+    const joined = rowItems.map((r) => r.str.toUpperCase()).join(' ')
+    if (
+      !(
+        (joined.includes('DESCRI') || joined.includes('PRODUTO')) &&
+        (joined.includes('UNIT') || joined.includes('TOTAL') || joined.includes('QTD') || joined.includes('QUANT'))
+      )
+    ) {
+      return null
+    }
+
+    const findColX = (patterns: RegExp[]): number | undefined => {
+      for (const it of rowItems) {
+        const up = it.str.trim().toUpperCase()
+        if (patterns.some((p) => p.test(up))) return it.x
+      }
+      return undefined
+    }
+
+    const codeX = findColX([/^C[ÓO]D/, /^COD\.?PROD/]) ?? rowItems[0]?.x ?? 0
+    const descX = findColX([/DESCRI/]) ?? codeX + 45
+    const ncmX = findColX([/^NCM/])
+    const cstX = findColX([/^CST/, /^CSOSN/, /^CFOP/])
+    const qtyUnitX = findColX([/^QTD/, /^QUANT/, /^UNID/])
+    const unitPriceX = findColX([/VLR\.?\s*UNIT/, /VALOR\s*UNIT/, /V\.?\s*UNIT/])
+    const totalPriceX = findColX([/VLR\.?\s*TOTAL/, /VALOR\s*TOTAL/, /V\.?\s*TOTAL/])
+    const taxX = findColX([/^TRIBUTO/, /^BASE\s*ICMS/, /^B\.?\s*C[ÁA]LC/, /^BASES/])
+
+    if (qtyUnitX === undefined || unitPriceX === undefined || totalPriceX === undefined) {
+      return null
+    }
+
+    const orderedX = [codeX, descX, ncmX, cstX, qtyUnitX, unitPriceX, totalPriceX, taxX]
+      .filter((v): v is number => v !== undefined)
+      .sort((a, b) => a - b)
+
+    const nextAfter = (x: number, fallback: number) => {
+      const nxt = orderedX.find((v) => v > x + 2)
+      return nxt !== undefined ? nxt - 4 : fallback
+    }
+
+    const descEnd = nextAfter(descX, qtyUnitX - 4)
+    const qtyUnitEnd = nextAfter(qtyUnitX, unitPriceX - 4)
+    const unitPriceEnd = nextAfter(unitPriceX, totalPriceX - 4)
+    const taxStart = taxX !== undefined ? taxX - 6 : totalPriceX + 45
+
+    return {
+      codeEnd: descX - 4,
+      descStart: descX - 4,
+      descEnd,
+      ncmStart: ncmX !== undefined ? ncmX - 4 : undefined,
+      ncmEnd: ncmX !== undefined ? nextAfter(ncmX, qtyUnitX - 4) : undefined,
+      cstCfopStart: cstX !== undefined ? cstX - 4 : undefined,
+      cstCfopEnd: cstX !== undefined ? nextAfter(cstX, qtyUnitX - 4) : undefined,
+      qtyUnitStart: qtyUnitX - 6,
+      qtyUnitEnd,
+      unitPriceStart: unitPriceX - 8,
+      unitPriceEnd,
+      totalPriceStart: totalPriceX - 8,
+      totalPriceEnd: taxStart,
+      taxStart,
+    }
+  }
+
+  for (const row of pageRows) {
+    const rowText = row.items.map((r) => r.str.trim()).join(' ')
+    const upperRow = rowText.toUpperCase()
 
     if (
-      line.includes('DADOS DOS PRODUTOS') ||
-      line.includes('DADOS DO PRODUTO') ||
-      line.includes('DADOS DO PRODUTO/SERVIÇO')
+      upperRow.includes('DADOS DOS PRODUTOS') ||
+      upperRow.includes('DADOS DO PRODUTO') ||
+      upperRow.includes('DADOS DO PRODUTO/SERVI')
     ) {
-      inProductsSection = true
+      inProducts = true
       continue
     }
 
     if (
-      inProductsSection &&
-      (line.includes('DADOS ADICIONAIS') ||
-        line.includes('INFORMAÇÕES COMPLEMENTARES') ||
-        line.includes('CÁLCULO DO ISSQN') ||
-        line.includes('RECEBEMOS DE'))
+      inProducts &&
+      (upperRow.includes('DADOS ADICIONAIS') ||
+        upperRow.includes('INFORMAÇÕES COMPLEMENTARES') ||
+        upperRow.includes('INFORMACOES COMPLEMENTARES') ||
+        upperRow.includes('CÁLCULO DO ISSQN') ||
+        upperRow.includes('CALCULO DO ISSQN'))
     ) {
-      if (currentItem && currentItem.name) {
-        items.push(finishItem(currentItem, items.length))
-        currentItem = null
-      }
-      inProductsSection = false
-      break
-    }
-
-    if (!inProductsSection) continue
-
-    // Ignora cabeçalhos da tabela
-    if (
-      line.includes('CÓDIGO PRODUTO') ||
-      line.includes('DESCRIÇÃO DO PRODUTO') ||
-      line.includes('VALOR UNIT') ||
-      line.includes('VALOR TOTAL') ||
-      line.includes('CST /') ||
-      line.includes('CSOSN') ||
-      line.includes('ALIQUOTAS') ||
-      line.includes('B.CÁLC')
-    ) {
+      flushCurrentItem()
+      inProducts = false
       continue
     }
 
-    // Identifica se a linha é o início de um novo produto.
-    // Uma linha de produto típica contém:
-    // NCM (8 dígitos) e Unidade (UN, PC, etc.) e números de valor
-    const parts = line.split('|').map((p) => p.trim()).filter(Boolean)
-    const ncmIndex = parts.findIndex((p) => /^\d{8}$/.test(p))
+    if (!inProducts) continue
 
-    if (ncmIndex !== -1) {
-      // Salva o item anterior se houver
-      if (currentItem && currentItem.name) {
-        items.push(finishItem(currentItem, items.length))
-        currentItem = null
-      }
+    const detected = detectColumnsFromHeader(row.items)
+    if (detected) {
+      colBounds = detected
+      continue
+    }
 
-      // Extrai os campos do novo item
-      const ncm = parts[ncmIndex]
-      const beforeNcm = parts.slice(0, ncmIndex)
-      const afterNcm = parts.slice(ncmIndex + 1)
+    if (!colBounds) continue
 
-      let code = ''
-      let name = ''
+    const inRange = (x: number, start: number, end: number) => x >= start && x < end
 
-      if (beforeNcm.length >= 2) {
-        code = beforeNcm[0]
-        name = beforeNcm.slice(1).join(' ')
-      } else if (beforeNcm.length === 1) {
-        const text = beforeNcm[0]
-        // Se estiver junto "EZAL25DY-G Love your self - Estonado"
-        const spaceIdx = text.indexOf(' ')
-        if (spaceIdx !== -1) {
-          code = text.slice(0, spaceIdx)
-          name = text.slice(spaceIdx + 1).trim()
-        } else {
-          code = text
-          name = text
-        }
-      }
+    const codeText = row.items
+      .filter((r) => r.x < colBounds!.codeEnd)
+      .map((r) => r.str.trim())
+      .join(' ')
+      .trim()
 
-      // afterNcm geralmente tem: CST, CFOP, UN, QUANT, VALOR UNIT, VALOR TOTAL...
-      // Procura a unidade (UN, PC, CX, etc.)
-      const unitIndex = afterNcm.findIndex((p) => /^(UN|PC|CX|PAR|KG|M|M2|M3|LT|L|CJ|JG|UNID\.?)$/i.test(p))
+    const descText = row.items
+      .filter((r) => inRange(r.x, colBounds!.descStart, colBounds!.descEnd))
+      .map((r) => r.str.trim())
+      .join(' ')
+      .trim()
+
+    const ncmColText =
+      colBounds.ncmStart !== undefined && colBounds.ncmEnd !== undefined
+        ? row.items
+            .filter((r) => inRange(r.x, colBounds!.ncmStart!, colBounds!.ncmEnd!))
+            .map((r) => r.str.trim())
+            .join(' ')
+            .trim()
+        : ''
+
+    const cstCfopText =
+      colBounds.cstCfopStart !== undefined && colBounds.cstCfopEnd !== undefined
+        ? row.items
+            .filter((r) => inRange(r.x, colBounds!.cstCfopStart!, colBounds!.cstCfopEnd!))
+            .map((r) => r.str.trim())
+            .join(' ')
+            .trim()
+        : ''
+
+    const qtyUnitText = row.items
+      .filter((r) => inRange(r.x, colBounds!.qtyUnitStart, colBounds!.qtyUnitEnd))
+      .map((r) => r.str.trim())
+      .join(' ')
+      .trim()
+
+    const unitPriceText = row.items
+      .filter((r) => inRange(r.x, colBounds!.unitPriceStart, colBounds!.unitPriceEnd))
+      .map((r) => r.str.trim())
+      .join('')
+      .trim()
+
+    const totalPriceText = row.items
+      .filter((r) => inRange(r.x, colBounds!.totalPriceStart, colBounds!.totalPriceEnd))
+      .map((r) => r.str.trim())
+      .join('')
+      .trim()
+
+    // Ignora linhas de continuação de cabeçalho
+    if (/^(CFOP|AL[ÍI]QUOTAS|VALOR DOS TRIBUTOS|RESERVADO AO FISCO)/i.test(rowText)) {
+      continue
+    }
+
+    const hasNumericPrice =
+      (unitPriceText && /[\d.,]+/.test(unitPriceText)) ||
+      (totalPriceText && /[\d.,]+/.test(totalPriceText))
+
+    const isNewItemRow =
+      (Boolean(codeText) && !/^(NCM|CEST|EAN)/i.test(codeText) && (Boolean(descText) || Boolean(hasNumericPrice))) ||
+      (!currentItem && Boolean(descText) && Boolean(hasNumericPrice))
+
+    if (isNewItemRow) {
+      flushCurrentItem()
+
+      const unitPrice = parsePtBrNumber(unitPriceText, preferDotDecimal)
+      const totalPrice = parsePtBrNumber(totalPriceText, preferDotDecimal)
+
+      let qty = 0
       let unit = 'UN'
-      let quant = 1
-      let unitVal = 0
-      let totalVal = 0
-      let cfop = ''
-      let cst = ''
-
-      if (unitIndex !== -1) {
-        unit = afterNcm[unitIndex].replace(/\.$/, '').toUpperCase()
-        if (unitIndex > 0) {
-          cfop = afterNcm[unitIndex - 1]
-          if (unitIndex > 1) cst = afterNcm.slice(0, unitIndex - 1).join('')
-        }
-
-        const numbersAfterUnit = afterNcm
-          .slice(unitIndex + 1)
-          .map(parsePtBrNumber)
-          .filter((n) => n > 0)
-
-        if (numbersAfterUnit.length >= 2) {
-          quant = numbersAfterUnit[0]
-          unitVal = numbersAfterUnit[1]
-          totalVal = numbersAfterUnit[2] || quant * unitVal
-        } else if (numbersAfterUnit.length === 1) {
-          quant = 1
-          unitVal = numbersAfterUnit[0]
-          totalVal = unitVal
-        }
-      } else {
-        // Fallback: procura números
-        const nums = afterNcm.map(parsePtBrNumber).filter((n) => n > 0)
-        if (nums.length >= 2) {
-          quant = nums[0]
-          unitVal = nums[1]
-          totalVal = nums[2] || quant * unitVal
-        }
+      if (qtyUnitText) {
+        const unitMatch = qtyUnitText.match(/\b(UNID\.?|UN|PC|PÇ|CX|PAR|KG|G|M2|M3|M|LT|L|CJ|JG|FD|KT|RL)\b/i)
+        if (unitMatch) unit = unitMatch[1].replace(/\.$/, '').toUpperCase()
+        const qtyMatch = qtyUnitText.match(/[\d.,]+/)
+        if (qtyMatch) qty = parsePtBrNumber(qtyMatch[0], preferDotDecimal)
       }
+
+      if (!qty && unitPrice > 0 && totalPrice > 0) {
+        qty = Math.round((totalPrice / unitPrice) * 1000) / 1000
+      }
+
+      const ncmMatch = ncmColText.match(/\d{8}/) || descText.match(/\[?NCM\s*[:\s]?\s*(\d{8})\]?/i)
+      const cfopMatch = cstCfopText.match(/\b([1-7]\d{3})\b/)
 
       currentItem = {
-        code,
-        invoiceProductCode: code || undefined,
-        name,
-        ncm,
-        cfop,
-        cst,
+        code: codeText || String(items.length + 1),
+        invoiceProductCode: codeText || undefined,
+        name: descText,
+        ncm: ncmMatch ? ncmMatch[1] || ncmMatch[0] : undefined,
+        cfop: cfopMatch ? cfopMatch[1] : undefined,
         unit,
-        quantity: quant,
-        unitCost: unitVal,
-        totalCost: totalVal || quant * unitVal,
-        suggestedSalePrice: Math.round(unitVal * 1.5 * 100) / 100,
+        quantity: qty || 1,
+        unitCost: unitPrice || (qty > 0 && totalPrice > 0 ? Math.round((totalPrice / qty) * 100) / 100 : 0),
+        totalCost: totalPrice || (qty || 1) * unitPrice,
+        suggestedSalePrice: Math.round((unitPrice || 0) * 1.5 * 100) / 100,
         salePrice: 0,
       }
     } else if (currentItem) {
-      // Linha de continuação da descrição do produto atual
-      const cleanLine = line.replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
-      if (
-        cleanLine &&
-        !cleanLine.startsWith('TRIB APROX') &&
-        !cleanLine.startsWith('VALOR APROX') &&
-        !cleanLine.startsWith('PEDIDO')
-      ) {
-        currentItem.name = currentItem.name ? `${currentItem.name} ${cleanLine}` : cleanLine
+      // Linha complementar do mesmo item (descrição multilinha, NCM em colchetes, UN/QTD na 2ª linha, CFOP na 2ª linha)
+      if (descText) {
+        const ncmInDesc = descText.match(/\[NCM\s*[:\s]?\s*(\d{8})\]/i)
+        if (ncmInDesc && !currentItem.ncm) {
+          currentItem.ncm = ncmInDesc[1]
+        }
+        const eanInDesc = descText.match(/\b(789\d{10}|790\d{10})\b/)
+        if (eanInDesc && !currentItem.barcode) {
+          currentItem.barcode = eanInDesc[1]
+        }
+        const cleanedDesc = descText
+          .replace(/\[NCM\s*[:\s]?\s*\d{8}\]/gi, '')
+          .replace(/\[cClassTrib[^\]]*\]/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (
+          cleanedDesc &&
+          !cleanedDesc.startsWith('TRIB APROX') &&
+          !cleanedDesc.startsWith('VALOR APROX')
+        ) {
+          currentItem.name = currentItem.name ? `${currentItem.name} ${cleanedDesc}` : cleanedDesc
+        }
+      }
+
+      if (ncmColText && !currentItem.ncm) {
+        const m = ncmColText.match(/\d{8}/)
+        if (m) currentItem.ncm = m[0]
+      }
+
+      if (cstCfopText && !currentItem.cfop) {
+        const cfopMatch = cstCfopText.match(/\b([1-7]\d{3})\b/)
+        if (cfopMatch) currentItem.cfop = cfopMatch[1]
+      }
+
+      if (qtyUnitText) {
+        const unitMatch = qtyUnitText.match(/\b(UNID\.?|UN|PC|PÇ|CX|PAR|KG|G|M2|M3|M|LT|L|CJ|JG|FD|KT|RL)\b/i)
+        if (unitMatch) currentItem.unit = unitMatch[1].replace(/\.$/, '').toUpperCase()
+        const qtyMatch = qtyUnitText.match(/[\d.,]+/)
+        if (qtyMatch && (!currentItem.quantity || currentItem.quantity === 1)) {
+          const parsedQ = parsePtBrNumber(qtyMatch[0], preferDotDecimal)
+          if (parsedQ > 0) currentItem.quantity = parsedQ
+        }
       }
     }
   }
 
-  if (currentItem && currentItem.name) {
-    items.push(finishItem(currentItem, items.length))
+  flushCurrentItem()
+
+  // Fallback legado caso o cabeçalho da tabela não tenha sido detectado por coordenadas
+  if (items.length === 0) {
+    let inProductsSection = false
+    let legacyItem: Partial<ParsedInvoiceItem> | null = null
+
+    for (let i = 0; i < allLines.length; i++) {
+      const line = allLines[i]
+
+      if (
+        line.includes('DADOS DOS PRODUTOS') ||
+        line.includes('DADOS DO PRODUTO') ||
+        line.includes('DADOS DO PRODUTO/SERVIÇO')
+      ) {
+        inProductsSection = true
+        continue
+      }
+
+      if (
+        inProductsSection &&
+        (line.includes('DADOS ADICIONAIS') ||
+          line.includes('INFORMAÇÕES COMPLEMENTARES') ||
+          line.includes('CÁLCULO DO ISSQN') ||
+          line.includes('RECEBEMOS DE'))
+      ) {
+        if (legacyItem && legacyItem.name) {
+          items.push(finishItem(legacyItem, items.length))
+          legacyItem = null
+        }
+        inProductsSection = false
+        break
+      }
+
+      if (!inProductsSection) continue
+
+      if (
+        line.includes('CÓDIGO PRODUTO') ||
+        line.includes('DESCRIÇÃO DO PRODUTO') ||
+        line.includes('VALOR UNIT') ||
+        line.includes('VALOR TOTAL') ||
+        line.includes('CST /') ||
+        line.includes('CSOSN') ||
+        line.includes('ALIQUOTAS') ||
+        line.includes('B.CÁLC')
+      ) {
+        continue
+      }
+
+      const parts = line.split('|').map((p) => p.trim()).filter(Boolean)
+      const ncmIndex = parts.findIndex((p) => /^\d{8}$/.test(p))
+
+      if (ncmIndex !== -1) {
+        if (legacyItem && legacyItem.name) {
+          items.push(finishItem(legacyItem, items.length))
+          legacyItem = null
+        }
+
+        const ncm = parts[ncmIndex]
+        const beforeNcm = parts.slice(0, ncmIndex)
+        const afterNcm = parts.slice(ncmIndex + 1)
+
+        let code = ''
+        let name = ''
+
+        if (beforeNcm.length >= 2) {
+          code = beforeNcm[0]
+          name = beforeNcm.slice(1).join(' ')
+        } else if (beforeNcm.length === 1) {
+          const text = beforeNcm[0]
+          const spaceIdx = text.indexOf(' ')
+          if (spaceIdx !== -1) {
+            code = text.slice(0, spaceIdx)
+            name = text.slice(spaceIdx + 1).trim()
+          } else {
+            code = text
+            name = text
+          }
+        }
+
+        const unitIndex = afterNcm.findIndex((p) =>
+          /^(UN|PC|CX|PAR|KG|M|M2|M3|LT|L|CJ|JG|UNID\.?)$/i.test(p),
+        )
+        let unit = 'UN'
+        let quant = 1
+        let unitVal = 0
+        let totalVal = 0
+        let cfop = ''
+        let cst = ''
+
+        if (unitIndex !== -1) {
+          unit = afterNcm[unitIndex].replace(/\.$/, '').toUpperCase()
+          if (unitIndex > 0) {
+            cfop = afterNcm[unitIndex - 1]
+            if (unitIndex > 1) cst = afterNcm.slice(0, unitIndex - 1).join('')
+          }
+
+          const numbersAfterUnit = afterNcm
+            .slice(unitIndex + 1)
+            .map((v) => parsePtBrNumber(v, preferDotDecimal))
+            .filter((n) => n > 0)
+
+          if (numbersAfterUnit.length >= 2) {
+            quant = numbersAfterUnit[0]
+            unitVal = numbersAfterUnit[1]
+            totalVal = numbersAfterUnit[2] || quant * unitVal
+          } else if (numbersAfterUnit.length === 1) {
+            quant = 1
+            unitVal = numbersAfterUnit[0]
+            totalVal = unitVal
+          }
+        } else {
+          const nums = afterNcm.map((v) => parsePtBrNumber(v, preferDotDecimal)).filter((n) => n > 0)
+          if (nums.length >= 2) {
+            quant = nums[0]
+            unitVal = nums[1]
+            totalVal = nums[2] || quant * unitVal
+          }
+        }
+
+        legacyItem = {
+          code,
+          invoiceProductCode: code || undefined,
+          name,
+          ncm,
+          cfop,
+          cst,
+          unit,
+          quantity: quant,
+          unitCost: unitVal,
+          totalCost: totalVal || quant * unitVal,
+          suggestedSalePrice: Math.round(unitVal * 1.5 * 100) / 100,
+          salePrice: 0,
+        }
+      } else if (legacyItem) {
+        const cleanLine = line.replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
+        if (
+          cleanLine &&
+          !cleanLine.startsWith('TRIB APROX') &&
+          !cleanLine.startsWith('VALOR APROX') &&
+          !cleanLine.startsWith('PEDIDO')
+        ) {
+          legacyItem.name = legacyItem.name ? `${legacyItem.name} ${cleanLine}` : cleanLine
+        }
+      }
+    }
+
+    if (legacyItem && legacyItem.name) {
+      items.push(finishItem(legacyItem, items.length))
+    }
   }
 
   const mergedItems = mergeDuplicateInvoiceItems(items)

@@ -106,7 +106,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
         const cleanDoc = data.supplier.document.replace(/\D/g, '')
         const matchedSupplier = suppliersRes.data.find(
           (s) =>
-            (cleanDoc && s.document.replace(/\D/g, '') === cleanDoc) ||
+            (cleanDoc && (s.document ?? '').replace(/\D/g, '') === cleanDoc) ||
             (data.supplier.name &&
               s.name.trim().toLowerCase() === data.supplier.name.trim().toLowerCase()),
         )

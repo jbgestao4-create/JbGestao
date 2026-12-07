@@ -370,12 +370,7 @@ export const fiscalInvoiceService = {
         if (payload.pdfBase64) {
           try {
             const pdfBytes = decodeBase64ToBytes(payload.pdfBase64)
-            const pdfFile = new File(
-              [pdfBytes.buffer as ArrayBuffer],
-              `DANFE-${accessKey}.pdf`,
-              { type: 'application/pdf' },
-            )
-            const parsedPdf = await parseNfePdf(pdfFile)
+            const parsedPdf = await parseNfePdf(pdfBytes)
             if (parsedPdf.items.length > 0) {
               const normalizedParsed: ParsedInvoiceData = {
                 ...parsedPdf,
