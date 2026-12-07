@@ -374,7 +374,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-gray-100">
+      <div className="relative flex max-h-[92vh] w-full max-w-[96vw] xl:max-w-[1340px] flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-gray-100">
         {/* Cabeçalho do Modal */}
         <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50/75 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -726,25 +726,25 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                 <table className="w-full text-left text-xs text-gray-700">
                   <thead className="bg-gray-50 text-[11px] uppercase font-bold text-gray-500 border-b border-gray-200">
                     <tr>
-                      <th className="px-3 py-2.5">ID</th>
-                      <th className="px-3 py-2.5 min-w-[240px]">Produto / Vínculo no Estoque</th>
-                      <th className="px-3 py-2.5">NCM</th>
-                      <th className="px-3 py-2.5">Unid.</th>
-                      <th className="px-3 py-2.5 text-right">Qtd</th>
-                      <th className="px-3 py-2.5 text-right">Valor Unit. (R$)</th>
-                      <th className="px-3 py-2.5 text-right">Total (R$)</th>
-                      <th className="px-3 py-2.5 text-right w-28">Lucro (%)</th>
-                      <th className="px-3 py-2.5 text-right w-36">Preço Venda (R$)</th>
-                      <th className="px-3 py-2.5 text-center">Status</th>
+                      <th className="px-2 py-2.5 w-10">ID</th>
+                      <th className="px-2 py-2.5 min-w-[220px]">Produto / Vínculo no Estoque</th>
+                      <th className="px-2 py-2.5">NCM</th>
+                      <th className="px-2 py-2.5">Unid.</th>
+                      <th className="px-2 py-2.5 text-right">Qtd</th>
+                      <th className="px-2 py-2.5 text-right">Valor Unit.</th>
+                      <th className="px-2 py-2.5 text-right">Total</th>
+                      <th className="px-2 py-2.5 text-right w-20">Lucro (%)</th>
+                      <th className="px-2 py-2.5 text-right w-24">Preço Venda</th>
+                      <th className="px-2 py-2.5 text-center w-24">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 bg-white">
                     {parsedData.items.map((item, idx) => (
                       <tr key={item.id} className="hover:bg-gray-50/75 transition">
-                        <td className="px-3 py-2 font-mono font-bold text-blue-700 whitespace-nowrap">
+                        <td className="px-2 py-2 font-mono font-bold text-blue-700 whitespace-nowrap">
                           #{item.code || idx + 1}
                         </td>
-                        <td className="px-3 py-2 font-medium text-gray-900 min-w-[260px]">
+                        <td className="px-2 py-2 font-medium text-gray-900 min-w-[220px] max-w-[300px]">
                           <div className="flex items-center gap-1.5">
                             <input
                               type="text"
@@ -842,20 +842,20 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px] text-gray-600 whitespace-nowrap">
+                        <td className="px-2 py-2 font-mono text-[11px] text-gray-600 whitespace-nowrap">
                           {item.ncm || '—'}
                         </td>
-                        <td className="px-3 py-2 font-bold text-gray-600">{item.unit}</td>
-                        <td className="px-3 py-2 text-right font-semibold text-gray-900">
+                        <td className="px-2 py-2 font-bold text-gray-600 whitespace-nowrap">{item.unit}</td>
+                        <td className="px-2 py-2 text-right font-semibold text-gray-900 whitespace-nowrap">
                           {item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-600 font-mono whitespace-nowrap">
+                        <td className="px-2 py-2 text-right text-gray-600 font-mono whitespace-nowrap">
                           {item.unitCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-900 font-mono font-semibold whitespace-nowrap">
+                        <td className="px-2 py-2 text-right text-gray-900 font-mono font-semibold whitespace-nowrap">
                           {item.totalCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-2 py-2 text-right">
                           <div className="relative inline-flex items-center">
                             <input
                               type="number"
@@ -865,14 +865,14 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                               placeholder="0"
                               aria-label={`Porcentagem de lucro de ${item.name}`}
                               onChange={(e) => handleItemMarginChange(idx, e.target.value)}
-                              className="w-24 rounded-lg border border-emerald-300 bg-emerald-50/40 pl-2 pr-6 py-1 text-right text-xs font-semibold text-emerald-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              className="w-20 rounded-lg border border-emerald-300 bg-emerald-50/40 pl-2 pr-5 py-1 text-right text-xs font-semibold text-emerald-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                             />
-                            <span className="pointer-events-none absolute right-2 text-[11px] font-bold text-emerald-700">
+                            <span className="pointer-events-none absolute right-1.5 text-[11px] font-bold text-emerald-700">
                               %
                             </span>
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-2 py-2 text-right">
                           <input
                             type="number"
                             min="0"
@@ -880,10 +880,10 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                             value={item.salePrice || ''}
                             placeholder="0,00"
                             onChange={(e) => handleItemSalePriceChange(idx, parseFloat(e.target.value) || 0)}
-                            className="w-28 rounded-lg border border-gray-300 px-2.5 py-1 text-right text-xs font-semibold focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-24 rounded-lg border border-gray-300 px-2 py-1 text-right text-xs font-semibold focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         </td>
-                        <td className="px-3 py-2 text-center whitespace-nowrap">
+                        <td className="px-2 py-2 text-center whitespace-nowrap">
                           {item.salePrice > 0 ? (
                             <span className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-0.5 text-[11px] font-bold text-green-700 border border-green-200">
                               <CheckCircle2 className="h-3 w-3" /> Concluído
@@ -893,7 +893,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                               className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-200"
                               title="Falta definir preço de venda"
                             >
-                              <AlertCircle className="h-3 w-3" /> Aguardando informação
+                              <AlertCircle className="h-3 w-3" /> Pendente
                             </span>
                           )}
                         </td>

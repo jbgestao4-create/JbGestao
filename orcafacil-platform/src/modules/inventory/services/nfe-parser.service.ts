@@ -498,29 +498,32 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
       .filter((v): v is number => v !== undefined)
       .sort((a, b) => a - b)
 
-    const nextAfter = (x: number, fallback: number) => {
+    const nextAfter = (x: number, fallback: number, pad = 12) => {
       const nxt = orderedX.find((v) => v > x + 2)
-      return nxt !== undefined ? nxt - 4 : fallback
+      return nxt !== undefined ? Math.max(x + 8, nxt - pad) : fallback
     }
 
-    const descEnd = nextAfter(descX, qtyUnitX - 4)
-    const qtyUnitEnd = nextAfter(qtyUnitX, unitPriceX - 4)
-    const unitPriceEnd = nextAfter(unitPriceX, totalPriceX - 4)
-    const taxStart = taxX !== undefined ? taxX - 6 : totalPriceX + 45
+    // Se o cabeçalho "DESCRIÇÃO..." estiver centralizado muito à direita de "CÓDIGO",
+    // limita a largura da coluna de código para não engolir o início da descrição.
+    const codeColEnd = descX - codeX > 50 ? Math.min(descX - 4, codeX + 44) : Math.max(codeX + 12, descX - 6)
+    const descEnd = nextAfter(descX, qtyUnitX - 14, 14)
+    const qtyUnitEnd = nextAfter(qtyUnitX, unitPriceX - 16, 16)
+    const unitPriceEnd = nextAfter(unitPriceX, totalPriceX - 16, 16)
+    const taxStart = taxX !== undefined ? Math.max(totalPriceX + 12, taxX - 12) : totalPriceX + 45
 
     return {
-      codeEnd: descX - 4,
-      descStart: descX - 4,
+      codeEnd: codeColEnd,
+      descStart: codeColEnd,
       descEnd,
-      ncmStart: ncmX !== undefined ? ncmX - 4 : undefined,
-      ncmEnd: ncmX !== undefined ? nextAfter(ncmX, qtyUnitX - 4) : undefined,
-      cstCfopStart: cstX !== undefined ? cstX - 4 : undefined,
-      cstCfopEnd: cstX !== undefined ? nextAfter(cstX, qtyUnitX - 4) : undefined,
-      qtyUnitStart: qtyUnitX - 6,
+      ncmStart: ncmX !== undefined ? Math.max(descX + 10, ncmX - 10) : undefined,
+      ncmEnd: ncmX !== undefined ? nextAfter(ncmX, qtyUnitX - 14, 14) : undefined,
+      cstCfopStart: cstX !== undefined ? Math.max(descX + 10, cstX - 14) : undefined,
+      cstCfopEnd: cstX !== undefined ? nextAfter(cstX, qtyUnitX - 14, 14) : undefined,
+      qtyUnitStart: Math.max((cstX ?? descX) + 8, qtyUnitX - 14),
       qtyUnitEnd,
-      unitPriceStart: unitPriceX - 8,
+      unitPriceStart: Math.max(qtyUnitX + 8, unitPriceX - 16),
       unitPriceEnd,
-      totalPriceStart: totalPriceX - 8,
+      totalPriceStart: Math.max(unitPriceX + 8, totalPriceX - 16),
       totalPriceEnd: taxStart,
       taxStart,
     }
@@ -564,17 +567,28 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
 
     const inRange = (x: number, start: number, end: number) => x >= start && x < end
 
-    const codeText = row.items
+    let codeText = row.items
       .filter((r) => r.x < colBounds!.codeEnd)
       .map((r) => r.str.trim())
       .join(' ')
       .trim()
 
-    const descText = row.items
+    let descText = row.items
       .filter((r) => inRange(r.x, colBounds!.descStart, colBounds!.descEnd))
       .map((r) => r.str.trim())
       .join(' ')
       .trim()
+
+    // Se a coluna de código capturou código + início da descrição (ex: cabeçalho centralizado),
+    // separa o primeiro token como código e move o restante para a descrição.
+    if (codeText.includes(' ') && !/^(NCM|CEST|EAN|\[)/i.test(codeText)) {
+      const firstSpace = codeText.indexOf(' ')
+      const extraDesc = codeText.slice(firstSpace + 1).trim()
+      codeText = codeText.slice(0, firstSpace).trim()
+      if (extraDesc) {
+        descText = descText ? `${extraDesc} ${descText}` : extraDesc
+      }
+    }
 
     const ncmColText =
       colBounds.ncmStart !== undefined && colBounds.ncmEnd !== undefined
@@ -644,13 +658,22 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
         qty = Math.round((totalPrice / unitPrice) * 1000) / 1000
       }
 
-      const ncmMatch = ncmColText.match(/\d{8}/) || descText.match(/\[?NCM\s*[:\s]?\s*(\d{8})\]?/i)
+      const ncmMatch =
+        ncmColText.match(/\d{8}/) ||
+        descText.match(/\[?NCM\s*[:\s]?\s*(\d{8})\]?/i) ||
+        rowText.match(/\[?NCM\s*[:\s]?\s*(\d{8})\]?/i)
       const cfopMatch = cstCfopText.match(/\b([1-7]\d{3})\b/)
+
+      const cleanedInitialDesc = descText
+        .replace(/\[NCM\s*[:\s]?\s*\d{8}\]/gi, '')
+        .replace(/\[cClassTrib[^\]]*\]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
 
       currentItem = {
         code: codeText || String(items.length + 1),
         invoiceProductCode: codeText || undefined,
-        name: descText,
+        name: cleanedInitialDesc,
         ncm: ncmMatch ? ncmMatch[1] || ncmMatch[0] : undefined,
         cfop: cfopMatch ? cfopMatch[1] : undefined,
         unit,
@@ -662,6 +685,10 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
       }
     } else if (currentItem) {
       // Linha complementar do mesmo item (descrição multilinha, NCM em colchetes, UN/QTD na 2ª linha, CFOP na 2ª linha)
+      const ncmInRow = rowText.match(/\[NCM\s*[:\s]?\s*(\d{8})\]/i)
+      if (ncmInRow && !currentItem.ncm) {
+        currentItem.ncm = ncmInRow[1]
+      }
       if (descText) {
         const ncmInDesc = descText.match(/\[NCM\s*[:\s]?\s*(\d{8})\]/i)
         if (ncmInDesc && !currentItem.ncm) {
@@ -678,6 +705,8 @@ export async function parseNfePdf(pdfData: Uint8Array): Promise<ParsedInvoiceDat
           .trim()
         if (
           cleanedDesc &&
+          !/^\d{2,3}(\s+[1-7]\d{3})?$/.test(cleanedDesc) &&
+          !/^[1-7]\d{3}$/.test(cleanedDesc) &&
           !cleanedDesc.startsWith('TRIB APROX') &&
           !cleanedDesc.startsWith('VALOR APROX')
         ) {
