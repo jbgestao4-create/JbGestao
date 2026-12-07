@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService, type Customer } from '../services/customer.service'
 import { formatCustomerDocument } from '../utils/customer-document'
 import { formatPostalCode } from '../utils/postal-code'
@@ -26,7 +27,10 @@ function formatRegistrationDate(value: string) {
 }
 
 export function CustomersListPage() {
-  const { currentOrganization } = useOrganization()
+  const { currentOrganization, userRole } = useOrganization()
+  const { canAccessSubFeature } = useModuleAccess()
+  const canCreateOrEditCustomer = canAccessSubFeature('MOD-03_CREATE')
+  const canDeleteCustomer = userRole === 'owner' || userRole === 'admin' || canCreateOrEditCustomer
   const navigate = useNavigate()
   const [customers, setCustomers] = useState<Customer[]>([])
   const [searchTerm, setSearchTerm] = useState('')
@@ -85,7 +89,9 @@ export function CustomersListPage() {
 
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase()
   const filteredCustomers = customers.filter((customer) =>
-    customer.name.toLocaleLowerCase().includes(normalizedSearch),
+    [customer.name, customer.document, customer.phone, customer.address]
+      .filter(Boolean)
+      .some((value) => value?.toLocaleLowerCase().includes(normalizedSearch)),
   )
 
   return (
@@ -104,18 +110,20 @@ export function CustomersListPage() {
           </button>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">Consultar Cliente</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
-            Digite o nome do cliente desejado. A busca é instantânea e exibe todos os dados
-            cadastrados.
+            Digite o nome, CPF/CNPJ ou telefone do cliente. A busca é instantânea e exibe todos os
+            dados cadastrados.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            void navigate('/orcafacil/customers/new')
-          }}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Cadastrar cliente
-        </Button>
+        {canCreateOrEditCustomer && (
+          <Button
+            onClick={() => {
+              void navigate('/orcafacil/customers/new')
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Cadastrar cliente
+          </Button>
+        )}
       </div>
 
       <Card className="rounded-xl border-blue-200 dark:border-slate-800 shadow-sm ring-1 ring-blue-100 dark:ring-0">
@@ -214,28 +222,32 @@ export function CustomersListPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 self-end sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigate(`/orcafacil/customers/${customer.id}/edit`)
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-gray-600 dark:text-slate-300 transition-colors hover:bg-gray-50 dark:hover:bg-slate-700 hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
-                        aria-label={`Editar ${customer.name}`}
-                      >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomerToDelete(customer)
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                        aria-label={`Excluir ${customer.name}`}
-                      >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                        Excluir
-                      </button>
+                      {canCreateOrEditCustomer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigate(`/orcafacil/customers/${customer.id}/edit`)
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-gray-600 dark:text-slate-300 transition-colors hover:bg-gray-50 dark:hover:bg-slate-700 hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
+                          aria-label={`Editar ${customer.name}`}
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                          Editar
+                        </button>
+                      )}
+                      {canDeleteCustomer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomerToDelete(customer)
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          aria-label={`Excluir ${customer.name}`}
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                          Excluir
+                        </button>
+                      )}
                     </div>
                   </div>
 

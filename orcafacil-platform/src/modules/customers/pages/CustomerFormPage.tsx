@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService } from '../services/customer.service'
 import {
   formatCustomerDocument,
@@ -24,6 +25,8 @@ interface CustomerFormReturnState {
 
 export function CustomerFormPage() {
   const { currentOrganization } = useOrganization()
+  const { canAccessSubFeature } = useModuleAccess()
+  const canCreateOrEdit = canAccessSubFeature('MOD-03_CREATE')
   const navigate = useNavigate()
   const location = useLocation()
   const { customerId } = useParams()
@@ -331,6 +334,21 @@ export function CustomerFormPage() {
   if (isLoading) {
     return (
       <div className="p-8 text-center text-sm text-gray-500">Carregando ficha do cliente...</div>
+    )
+  }
+
+  if (!canCreateOrEdit) {
+    return (
+      <div className="mx-auto max-w-xl py-12 text-center space-y-4">
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Acesso Restrito</h2>
+        <p className="text-sm text-gray-600 dark:text-slate-400">
+          Sua função atual permite apenas consultar clientes. Solicite ao administrador da empresa caso precise cadastrar ou editar clientes.
+        </p>
+        <Button type="button" variant="outline" onClick={handleCancel}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Voltar para clientes
+        </Button>
+      </div>
     )
   }
 

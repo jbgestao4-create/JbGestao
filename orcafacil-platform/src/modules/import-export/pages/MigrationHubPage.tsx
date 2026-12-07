@@ -225,9 +225,9 @@ export function MigrationHubPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-              MOD-11
+              Importação em Lote
             </span>
-            <span className="text-xs text-slate-500 font-medium">Controle de Acesso Centralizado</span>
+            <span className="text-xs text-slate-500 font-medium">Planilhas Excel e CSV</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
             <FileSpreadsheet className="w-7 h-7 text-emerald-600" />
@@ -359,7 +359,7 @@ export function MigrationHubPage() {
                     }
                     className="w-full text-xs rounded-xl border border-slate-300 dark:border-slate-700 p-2.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500 focus:outline-none shadow-xs"
                   >
-                    <option value="upsert">Atualizar cadastro existente (Upsert automático)</option>
+                    <option value="upsert">Atualizar cadastro se já existir no sistema</option>
                     <option value="reject">Rejeitar linha e manter o cadastro atual do sistema</option>
                   </select>
                 </div>
@@ -607,9 +607,9 @@ export function MigrationHubPage() {
       <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 flex items-start gap-3">
         <Info className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
         <div className="text-xs text-blue-900 dark:text-blue-300">
-          <p className="font-semibold">Controle de Acesso Centralizado (MOD-11):</p>
+          <p className="font-semibold">Quem pode usar esta tela?</p>
           <p className="mt-0.5 text-blue-700 dark:text-blue-400">
-            O acesso a este módulo pode ser concedido ou revogado a qualquer usuário na aba <strong>Configurações &rarr; Membros da Organização</strong>. Os botões de importação em massa foram concentrados aqui para garantir integridade e auditoria de dados.
+            O acesso à importação de planilhas pode ser liberado ou bloqueado para cada funcionário em <strong>Organização &rarr; Dados e Funcionários</strong>.
           </p>
         </div>
       </div>

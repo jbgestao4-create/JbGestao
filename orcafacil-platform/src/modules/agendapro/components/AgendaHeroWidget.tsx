@@ -288,7 +288,7 @@ export function AgendaHeroWidget({
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <LockKeyhole className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-              HTTPS
+              Conexão segura
             </span>
             <span className="flex items-center gap-1">
               <Database className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />

@@ -271,10 +271,10 @@ export function CashClosureModal({
             </div>
             <div>
               <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                Fechamento de Caixa & Conferência Cega
+                Fechamento e Conferência de Caixa
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Insira os valores reais apurados para Dinheiro, PIX e Cartões.
+                Conte e informe os valores reais apurados para Dinheiro, PIX e Cartões.
               </p>
             </div>
           </div>

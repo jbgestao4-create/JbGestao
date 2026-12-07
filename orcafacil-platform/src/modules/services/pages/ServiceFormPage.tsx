@@ -919,10 +919,10 @@ export function ServiceFormPage() {
               <CardContent className="p-6 space-y-6">
                 <div>
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-                    Classificação Fiscal do Serviço (NFS-e / LC 116/2003)
+                    Configurações Fiscais (Nota Fiscal de Serviço - NFS-e)
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
-                    Parâmetros para preenchimento de Nota Fiscal de Serviço Eletrônica.
+                    Estes campos são opcionais no cadastro do serviço e servem apenas para emissão de Nota Fiscal. Em caso de dúvida sobre os códigos, consulte o seu contador.
                   </p>
                 </div>
 

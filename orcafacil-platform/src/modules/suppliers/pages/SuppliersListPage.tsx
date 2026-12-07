@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { supplierService } from '../services/supplier.service'
 import type { Supplier } from '@shared/types/common'
 import { Card, CardContent } from '@shared/components/ui/Card'
@@ -41,7 +42,10 @@ function formatRegistrationDate(value: string) {
 }
 
 export function SuppliersListPage() {
-  const { currentOrganization } = useOrganization()
+  const { currentOrganization, userRole } = useOrganization()
+  const { canAccessSubFeature } = useModuleAccess()
+  const canCreateOrEditSupplier = canAccessSubFeature('MOD-06_CREATE')
+  const canDeleteSupplier = userRole === 'owner' || userRole === 'admin' || canCreateOrEditSupplier
   const navigate = useNavigate()
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loadedOrganizationId, setLoadedOrganizationId] = useState<string | null>(null)
@@ -133,14 +137,16 @@ export function SuppliersListPage() {
             fornecedor.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            void navigate('/orcafacil/suppliers/new')
-          }}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Cadastrar fornecedor
-        </Button>
+        {canCreateOrEditSupplier && (
+          <Button
+            onClick={() => {
+              void navigate('/orcafacil/suppliers/new')
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Cadastrar fornecedor
+          </Button>
+        )}
       </div>
 
       <Card className="rounded-xl border-blue-200 shadow-sm ring-1 ring-blue-100">
@@ -239,28 +245,32 @@ export function SuppliersListPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigate(`/orcafacil/suppliers/${supplier.id}/edit`)
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-blue-700"
-                      aria-label={`Abrir ficha de ${supplier.name}`}
-                    >
-                      <Pencil className="h-4 w-4" aria-hidden="true" />
-                      Ficha e notas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSupplierToDelete(supplier)
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
-                      aria-label={`Excluir ${supplier.name}`}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      Excluir
-                    </button>
+                    {canCreateOrEditSupplier && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigate(`/orcafacil/suppliers/${supplier.id}/edit`)
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-blue-700"
+                        aria-label={`Abrir ficha de ${supplier.name}`}
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                        Ficha e notas
+                      </button>
+                    )}
+                    {canDeleteSupplier && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSupplierToDelete(supplier)
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+                        aria-label={`Excluir ${supplier.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        Excluir
+                      </button>
+                    )}
                   </div>
                 </div>
 

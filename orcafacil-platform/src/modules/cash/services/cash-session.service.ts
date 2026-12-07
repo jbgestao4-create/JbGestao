@@ -1215,6 +1215,20 @@ export const cashSessionService = {
         return { success: false, error: 'Sessão de caixa não encontrada ou já encerrada.' }
       }
 
+      // Não permite fechar o Caixa Geral enquanto houver algum PDV aberto
+      if (session.sessionType === 'cash_management' || session.registerId === 'Caixa Geral') {
+        const openPdvRes = await this.listOpenPdvSessions(organizationId)
+        if (openPdvRes.success && openPdvRes.data.length > 0) {
+          const openRegisters = openPdvRes.data
+            .map((s) => s.registerName || s.registerId)
+            .join(', ')
+          return {
+            success: false,
+            error: `Não é possível fechar o Caixa Geral enquanto houver PDV aberto (${openRegisters}). Feche primeiro o(s) caixa(s) do PDV.`,
+          }
+        }
+      }
+
       // Validação de conferência (Espécie, PIX, Cartão de Crédito e Cartão de Débito)
       const closureValidation = validateSessionClosure({
         countedMoney: params.countedMoney,

@@ -300,7 +300,70 @@ export function OrganizationSettingsPage() {
   )
   const canAccessMarketplacePlan =
     hasPlanMarketplace && (isSystemOwner(user) || canAccessDashboardModule('MOD-13'))
-  const canResetMemberPassword = userRole === 'admin'
+  const canResetMemberPassword = userRole === 'owner' || userRole === 'admin' || isSystemOwner(user)
+
+  const ROLE_PRESETS: {
+    id: string
+    label: string
+    description: string
+    modules: DashboardModuleCode[]
+    inventoryLevel: InventoryAccessLevel
+  }[] = [
+    {
+      id: 'seller',
+      label: 'Vendedor',
+      description: 'Vendas, Orçamentos, Clientes e Consulta de Estoque',
+      modules: ['MOD-01', 'MOD-02', 'MOD-03', 'MOD-04', 'MOD-09', 'MOD-12'],
+      inventoryLevel: 1,
+    },
+    {
+      id: 'cashier',
+      label: 'Caixa / Balcão',
+      description: 'Vendas, PDV, Caixa e Consulta de Clientes/Estoque',
+      modules: ['MOD-01', 'MOD-02', 'MOD-03', 'MOD-05'],
+      inventoryLevel: 1,
+    },
+    {
+      id: 'technician',
+      label: 'Técnico de O.S.',
+      description: 'Ordens de Serviço, Serviços, Agenda e Consulta de Peças',
+      modules: ['MOD-02', 'MOD-03', 'MOD-09', 'MOD-10', 'MOD-12'],
+      inventoryLevel: 1,
+    },
+    {
+      id: 'stock',
+      label: 'Estoquista',
+      description: 'Controle total de Estoque e Fornecedores',
+      modules: ['MOD-02', 'MOD-06'],
+      inventoryLevel: 3,
+    },
+    {
+      id: 'manager',
+      label: 'Gerente (Acesso Total)',
+      description: 'Todos os módulos ativos da empresa',
+      modules: companyModules.map((m) => m.code),
+      inventoryLevel: 3,
+    },
+  ]
+
+  const applyRolePreset = (
+    presetId: string,
+    target: 'add' | 'edit',
+  ) => {
+    const preset = ROLE_PRESETS.find((p) => p.id === presetId)
+    if (!preset) return
+    const allowedCodes = new Set(companyModules.map((m) => m.code))
+    const nextModules = preset.modules.filter((code) => allowedCodes.has(code))
+    if (target === 'add') {
+      setSelectedDashboardModules(nextModules)
+      setAddInventoryLevel(preset.inventoryLevel)
+      setAddDependencyNotice(`Perfil "${preset.label}" aplicado. Você pode ajustar os módulos abaixo se desejar.`)
+    } else {
+      setEditDashboardModules(nextModules)
+      setEditInventoryLevel(preset.inventoryLevel)
+      setEditDependencyNotice(`Perfil "${preset.label}" aplicado. Clique em "Salvar Permissões" para confirmar.`)
+    }
+  }
 
   const effectiveManageableOrgs = useMemo(() => {
     if (manageableOrganizations.length > 0) return manageableOrganizations
@@ -767,18 +830,20 @@ export function OrganizationSettingsPage() {
           Dados e Funcionários
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleTabChange('customization')}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === 'customization'
-              ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
-              : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-          }`}
-        >
-          <Palette className="w-4 h-4" />
-          Personalização do Sistema
-        </button>
+        {canManageMembers && (
+          <button
+            type="button"
+            onClick={() => handleTabChange('customization')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+              activeTab === 'customization'
+                ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
+                : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+            }`}
+          >
+            <Palette className="w-4 h-4" />
+            Personalização do Sistema
+          </button>
+        )}
 
         {canManageMembers && canAccessMarketplacePlan && (
           <button
@@ -825,18 +890,20 @@ export function OrganizationSettingsPage() {
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => handleTabChange('card-fees')}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === 'card-fees'
-              ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
-              : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-          }`}
-        >
-          <Percent className="w-4 h-4" />
-          Taxas de Cartão
-        </button>
+        {canManageMembers && (
+          <button
+            type="button"
+            onClick={() => handleTabChange('card-fees')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+              activeTab === 'card-fees'
+                ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
+                : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+            }`}
+          >
+            <Percent className="w-4 h-4" />
+            Taxas de Cartão
+          </button>
+        )}
       </div>
 
       {activeTab === 'customization' ? (
@@ -1254,9 +1321,30 @@ export function OrganizationSettingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
                     Permissões de Módulos do Funcionário
                   </label>
-                  <p className="text-[11px] text-gray-500 mb-3">
-                    Marque os módulos que este funcionário poderá visualizar e operar:
+                  <p className="text-[11px] text-gray-500 mb-2">
+                    Escolha um perfil pronto ou marque manualmente os módulos que este funcionário poderá acessar:
                   </p>
+
+                  {companyModules.length > 0 && (
+                    <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Atalhos por Função (Preenchimento Rápido)
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ROLE_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => applyRolePreset(preset.id, 'add')}
+                            title={preset.description}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {addDependencyNotice && (
                     <div className="mb-3 p-3 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 text-xs rounded-xl border border-blue-200 dark:border-blue-800 flex items-start gap-2">
@@ -1480,10 +1568,31 @@ export function OrganizationSettingsPage() {
             <p className="text-xs text-gray-500 mb-1">
               Funcionário: <strong>{editingMember.displayName}</strong> ({editingMember.email})
             </p>
-            <p className="text-xs text-gray-500 mb-4">
+            <p className="text-xs text-gray-500 mb-3">
               Módulos desmarcados ficam ocultos na página inicial e não podem ser acessados pelo
               funcionário.
             </p>
+
+            {companyModules.length > 0 && (
+              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Atalhos por Função (Preenchimento Rápido)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyRolePreset(preset.id, 'edit')}
+                      title={preset.description}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {editModulesError && (
               <div className="mb-4 p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200 flex items-start gap-2">

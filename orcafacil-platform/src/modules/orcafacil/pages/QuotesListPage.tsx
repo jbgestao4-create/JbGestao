@@ -88,8 +88,11 @@ function parseStatusParam(value: string | null): ('all' | QuoteStatus) | null {
 
 export function QuotesListPage() {
   const { currentOrganization, userRole } = useOrganization()
-  const { canAccessSubFeature } = useModuleAccess()
+  const { canAccessSubFeature, canAccessDashboardModule } = useModuleAccess()
   const canCreateQuote = canAccessSubFeature('MOD-04_CREATE')
+  const canCreateSaleFromQuote = canAccessSubFeature('MOD-01_QUICK_SALE')
+  const canCreateOsFromQuote = canAccessSubFeature('MOD-10_CREATE')
+  const canViewOs = canAccessDashboardModule('MOD-10')
   const [searchParams, setSearchParams] = useSearchParams()
   const [quotes, setQuotes] = useState<QuoteListItem[]>([])
   const [filterStatus, setFilterStatus] = useState<'all' | QuoteStatus>(
@@ -753,7 +756,7 @@ export function QuotesListPage() {
                           <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             {q.status === 'approved' ? (
                               <>
-                                {!q.saleId && (!q.serviceOrderId || q.serviceOrderStatus === 'ready') && (
+                                {canCreateSaleFromQuote && !q.saleId && (!q.serviceOrderId || q.serviceOrderStatus === 'ready') && (
                                   <Link
                                     to={
                                       q.serviceOrderId
@@ -767,7 +770,7 @@ export function QuotesListPage() {
                                     Enviar para Venda
                                   </Link>
                                 )}
-                                {!q.saleId && !q.serviceOrderId && (
+                                {canCreateOsFromQuote && !q.saleId && !q.serviceOrderId && (
                                   <Link
                                     to={`/service-orders/new?quoteId=${q.id}`}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
@@ -777,7 +780,7 @@ export function QuotesListPage() {
                                     Gerar OS
                                   </Link>
                                 )}
-                                {!q.saleId && q.serviceOrderId && (
+                                {canViewOs && !q.saleId && q.serviceOrderId && (
                                   <Link
                                     to={`/service-orders/${q.serviceOrderId}/edit`}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 px-2.5 py-1.5 text-xs font-bold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
@@ -1082,7 +1085,7 @@ export function QuotesListPage() {
                 <img src="/directgest-mark.png" alt="Logo Direct Gest — Sistema de Gestão" className="h-14 w-14 object-contain" />
                 <div>
                   <p className="text-lg font-bold text-gray-900">Direct Gest — Sistema de Gestão</p>
-                  <p className="text-sm text-gray-500">Comprovante de pagamento</p>
+                  <p className="text-sm text-gray-500">Proposta / Orçamento</p>
                 </div>
               </div>
               <span className="rounded-full border border-purple-300 bg-purple-50 px-3 py-1 text-sm font-semibold text-purple-800">

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate, Link, useLocation, useParams } from 'react-router-dom'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService, type Customer } from '@modules/customers/services/customer.service'
 import { inventoryService } from '@modules/inventory/services/inventory.service'
 import type { InventoryItem } from '@shared/types/common'
@@ -315,6 +316,8 @@ function getLocalDateValue(date = new Date()) {
 export function QuoteFormPage() {
   const { user, profile } = useAuth()
   const { currentOrganization, userRole, isLoading: isOrganizationLoading } = useOrganization()
+  const { canAccessDashboardModule } = useModuleAccess()
+  const canAccessAgenda = canAccessDashboardModule('MOD-12')
   const navigate = useNavigate()
   const location = useLocation()
   const { quoteId } = useParams()
@@ -1257,20 +1260,22 @@ export function QuoteFormPage() {
             </Card>
 
             {/* ENCAMINHAR PARA AGENDA */}
-            <ForwardToScheduleCard
-              enabled={forwardToSchedule}
-              onChangeEnabled={setForwardToSchedule}
-              date={scheduleDate}
-              onChangeDate={setScheduleDate}
-              time={scheduleTime}
-              onChangeTime={setScheduleTime}
-              assignedTo={scheduleAssignedTo}
-              onChangeAssignedTo={setScheduleAssignedTo}
-              notes={scheduleNotes}
-              onChangeNotes={setScheduleNotes}
-              title="Encaminhar para agenda"
-              description="Quando marcada, gera um agendamento na Agenda para visita técnica, atendimento ou retorno com o cliente."
-            />
+            {canAccessAgenda && (
+              <ForwardToScheduleCard
+                enabled={forwardToSchedule}
+                onChangeEnabled={setForwardToSchedule}
+                date={scheduleDate}
+                onChangeDate={setScheduleDate}
+                time={scheduleTime}
+                onChangeTime={setScheduleTime}
+                assignedTo={scheduleAssignedTo}
+                onChangeAssignedTo={setScheduleAssignedTo}
+                notes={scheduleNotes}
+                onChangeNotes={setScheduleNotes}
+                title="Encaminhar para agenda"
+                description="Quando marcada, gera um agendamento na Agenda para visita técnica, atendimento ou retorno com o cliente."
+              />
+            )}
 
             <div className="flex justify-end gap-3">
               <Link to="/orcafacil/quotes">

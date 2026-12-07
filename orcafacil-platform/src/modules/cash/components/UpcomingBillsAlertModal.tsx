@@ -585,7 +585,9 @@ export function UpcomingBillsAlertModal({
                           />
                           <div className="space-y-0.5">
                             <span className="font-bold text-gray-900 dark:text-white block">
-                              Deseja realizar a sangria no caixa?
+                              {currentMethod === 'money'
+                                ? 'Descontar do dinheiro no Caixa Geral (Sangria)?'
+                                : 'Descontar este pagamento do Saldo em Conta?'}
                             </span>
                             <span className="text-[11px] text-gray-600 dark:text-slate-300 block">
                               {currentMethod === 'money' ? (

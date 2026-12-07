@@ -458,6 +458,7 @@ export function PdvTerminalPage() {
   const [movementType, setMovementType] = useState<'supply' | 'bleed'>('supply')
   const [movementAmountInput, setMovementAmountInput] = useState('')
   const [movementReasonInput, setMovementReasonInput] = useState('')
+  const [movementError, setMovementError] = useState('')
 
   // Comprovante de Venda
   const [completedSale, setCompletedSale] = useState<SaleDetail | null>(null)
@@ -1020,6 +1021,15 @@ export function PdvTerminalPage() {
     }
 
     try {
+      const generalCashRes = await cashSessionService.getOpenCashManagementSession(currentOrganization.id)
+      if (!generalCashRes.success || !generalCashRes.data) {
+        pdvSound.playError()
+        setSaleError('O Caixa Geral da empresa está fechado. Solicite a abertura do Caixa Geral antes de finalizar vendas no PDV.')
+        setIsGeneralCashOpen(false)
+        setIsSubmittingSale(false)
+        return
+      }
+
       const res = await salesService.createSale(currentOrganization.id, {
         customerId: selectedCustomerId || null,
         customerName,
@@ -1137,13 +1147,16 @@ export function PdvTerminalPage() {
   // Registrar Sangria / Suprimento
   const handleConfirmMovement = async () => {
     if (!currentOrganization || !session || !user) return
+    setMovementError('')
     const cleanAmount = parseCurrencyInput(movementAmountInput)
     if (!cleanAmount || parseFloat(cleanAmount) <= 0) {
       pdvSound.playError()
+      setMovementError('Informe um valor maior que zero.')
       return
     }
     if (!movementReasonInput.trim()) {
       pdvSound.playError()
+      setMovementError('Informe o motivo do lançamento.')
       return
     }
 
@@ -1619,7 +1632,7 @@ export function PdvTerminalPage() {
           <button
             type="button"
             onClick={() => { void handleExitToSales(); }}
-            title="Sair do PDV e voltar para a listagem de vendas [Esc]"
+            title="Sair do PDV e voltar para a listagem de vendas"
             className="flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/80 hover:border-rose-300 dark:hover:border-rose-500/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-white transition-all shadow-xs cursor-pointer ml-1"
           >
             <LogOut className="h-4 w-4 text-rose-500 dark:text-rose-400 shrink-0" />
@@ -1782,8 +1795,14 @@ export function PdvTerminalPage() {
 
             <div className="relative z-10 flex-1 overflow-y-auto">
               {cart.length === 0 ? (
-                // Espaço limpo para destacar a marca d'água grande de fundo
-                <div className="h-full w-full min-h-[300px]" />
+                <div className="flex h-full min-h-[300px] flex-col items-center justify-center p-6 text-center">
+                  <p className="text-sm font-semibold text-slate-400 dark:text-slate-500">
+                    Carrinho vazio
+                  </p>
+                  <p className="mt-1 max-w-sm text-xs text-slate-400 dark:text-slate-500">
+                    Leia o código de barras com o leitor ou digite o nome/código do produto no campo acima para iniciar a venda.
+                  </p>
+                </div>
               ) : (
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase font-semibold">
@@ -2221,7 +2240,7 @@ export function PdvTerminalPage() {
                 </span>
               </div>
 
-              <div className="pt-2">
+              <div className="flex flex-col gap-2 pt-2">
                 <button
                   type="submit"
                   disabled={!isGeneralCashOpen}
@@ -2229,6 +2248,13 @@ export function PdvTerminalPage() {
                 >
                   <CheckCircle2 className="h-5 w-5" />
                   <span>Abrir Caixa e Iniciar Operação</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { void handleExitToSales() }}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Voltar para Vendas
                 </button>
               </div>
             </form>
@@ -2937,6 +2963,14 @@ export function PdvTerminalPage() {
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               {movementType === 'supply' ? '[F7] Suprimento de Caixa (Troco)' : '[F8] Sangria de Caixa (Retirada)'}
             </h3>
+            {movementError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                {movementError}
+              </div>
+            )}
             <div>
               <label className="block text-xs text-slate-600 dark:text-slate-400">Valor (R$)</label>
               <input
@@ -2963,6 +2997,7 @@ export function PdvTerminalPage() {
               <button
                 type="button"
                 onClick={() => {
+                  setMovementError('')
                   setShowMovementModal(false)
                   focusBarcodeInput()
                 }}

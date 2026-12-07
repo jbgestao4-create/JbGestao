@@ -1208,7 +1208,20 @@ export function CashManagementPage() {
                       Lançar Sangria ou Suprimento
                     </Button>
                     <Button
-                      onClick={() => {
+                      onClick={async () => {
+                        if (currentOrganization) {
+                          const openPdvRes = await cashSessionService.listOpenPdvSessions(currentOrganization.id);
+                          if (openPdvRes.success && openPdvRes.data.length > 0) {
+                            const openRegisters = openPdvRes.data
+                              .map((s) => s.registerName || s.registerId)
+                              .join(', ');
+                            showNotification(
+                              'error',
+                              `Não é possível fechar o Caixa Geral enquanto houver PDV aberto (${openRegisters}). Feche primeiro o(s) caixa(s) do PDV.`
+                            );
+                            return;
+                          }
+                        }
                         setClosureSession(activeSession);
                         setClosureModalOpen(true);
                       }}

@@ -699,7 +699,7 @@ export function CustomerQuotesPortalPage() {
               const isExpanded = Boolean(expandedQuotes[q.id])
               const statusCfg = getPortalStatusConfig(q)
               const isExpired = q.validUntil ? new Date(q.validUntil) < new Date() : false
-              const canCustomerApprove = q.status === 'sent' || q.status === 'draft'
+              const canCustomerApprove = q.status === 'sent'
 
               return (
                 <div

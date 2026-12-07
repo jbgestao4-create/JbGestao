@@ -144,7 +144,7 @@ export function ServicesListPage() {
               Catálogo de Serviços
             </h1>
             <p className="mt-0.5 text-sm text-gray-500 dark:text-slate-400">
-              Gerencie seus serviços, precificação com margem real, insumos do estoque e NFS-e.
+              Cadastre os serviços prestados, defina preços de venda, custos e materiais utilizados.
             </p>
           </div>
         </div>
@@ -413,13 +413,14 @@ export function ServicesListPage() {
                         <td className="px-3 py-3 text-center whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => void handleToggleActive(s)}
+                            disabled={!canCreateService}
+                            onClick={() => canCreateService && void handleToggleActive(s)}
                             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase transition ${
                               s.isActive
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 hover:bg-emerald-200'
-                                : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400 hover:bg-gray-200'
-                            }`}
-                            title="Clique para alternar situação Ativo/Inativo"
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400'
+                            } ${canCreateService ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
+                            title={canCreateService ? 'Clique para alternar situação Ativo/Inativo' : undefined}
                           >
                             {s.isActive ? 'Ativo' : 'Inativo'}
                           </button>
@@ -440,27 +441,31 @@ export function ServicesListPage() {
                               <Eye className="h-3.5 w-3.5" />
                             </Button>
 
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void navigate(`/services/${s.id}/edit`)}
-                              className="h-7 w-7 p-0 text-gray-600 hover:text-blue-600"
-                              title="Editar serviço"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
+                            {canCreateService && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void navigate(`/services/${s.id}/edit`)}
+                                  className="h-7 w-7 p-0 text-gray-600 hover:text-blue-600"
+                                  title="Editar serviço"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
 
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setServiceToDelete(s)}
-                              className="h-7 w-7 p-0 text-gray-400 hover:text-red-600"
-                              title="Excluir serviço"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setServiceToDelete(s)}
+                                  className="h-7 w-7 p-0 text-gray-400 hover:text-red-600"
+                                  title="Excluir serviço"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

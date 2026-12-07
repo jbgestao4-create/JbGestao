@@ -177,7 +177,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const headerBrandRef = useRef<HTMLDivElement | null>(null)
   const sidebarBrandRef = useRef<HTMLDivElement | null>(null)
-  const orgBadgeRef = useRef<HTMLButtonElement | null>(null)
+  const orgBadgeRef = useRef<HTMLDivElement | null>(null)
   const cashBadgeRef = useRef<HTMLDivElement | null>(null)
   const homeButtonRef = useRef<HTMLAnchorElement | null>(null)
   const profileMenuRef = useRef<HTMLDivElement | null>(null)
@@ -641,18 +641,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const accountName = profile?.displayName || user?.email?.split('@')[0] || 'Usuário'
 
   const orgBadgeElement = (
-    <button
+    <div
       ref={orgBadgeRef}
-      type="button"
-      disabled
-      aria-label={`Organização atual: ${currentOrganization?.name ?? 'Organização'}`}
-      className={`inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-sky-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-800/60 px-3 text-left text-xs font-medium text-slate-600 dark:text-slate-400 opacity-90 shadow-2xs ${
+      aria-label={`Empresa atual: ${currentOrganization?.name ?? 'Organização'}`}
+      title={`Empresa conectada: ${currentOrganization?.name ?? 'Organização'}`}
+      className={`inline-flex h-10 items-center gap-2 rounded-lg border border-sky-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-800/60 px-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 shadow-2xs ${
         isDashboard ? 'w-full sm:w-56' : 'w-44 sm:w-56'
       }`}
     >
-      <Building2 aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+      <Building2 aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--theme-primary,#1d4ed8)] dark:text-blue-400" />
       <span className="truncate">{currentOrganization?.name ?? 'Organização'}</span>
-    </button>
+    </div>
   )
 
   return (

@@ -76,6 +76,7 @@ export function InventoryListPage() {
   const { currentOrganization } = useOrganization()
   const {
     canEditInventoryProduct,
+    canDeleteInventoryProduct,
     canCreateInventoryProduct,
     canAccessDashboardModule,
   } = useModuleAccess()
@@ -93,6 +94,7 @@ export function InventoryListPage() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [isImportModalOpen, setIsImportModalOpen] = useState(false)
   const [isConsolidating, setIsConsolidating] = useState(false)
+  const [confirmConsolidate, setConfirmConsolidate] = useState(false)
   const [feedbackMessage, setFeedbackMessage] = useState<{
     text: string
     type: 'success' | 'error'
@@ -232,22 +234,46 @@ export function InventoryListPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {canEditInventoryProduct && (
-            <button
-              type="button"
-              disabled={isConsolidating}
-              onClick={() => {
-                void handleConsolidateDuplicates()
-              }}
-              title="Mescla produtos com o mesmo código/SKU, somando quantidades em estoque e unificando o cadastro."
-              className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 transition disabled:opacity-50"
-            >
-              {isConsolidating ? (
-                <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden="true" />
-              ) : (
-                <Layers className="h-4 w-4 text-blue-600" aria-hidden="true" />
-              )}
-              {isConsolidating ? 'Unificando...' : 'Juntar Duplicados'}
-            </button>
+            confirmConsolidate ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs">
+                <span className="font-medium text-amber-900">Unificar itens com mesmo código?</span>
+                <button
+                  type="button"
+                  disabled={isConsolidating}
+                  onClick={() => {
+                    setConfirmConsolidate(false)
+                    void handleConsolidateDuplicates()
+                  }}
+                  className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white hover:bg-amber-700"
+                >
+                  Sim, unificar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmConsolidate(false)}
+                  className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isConsolidating}
+                onClick={() => {
+                  setConfirmConsolidate(true)
+                }}
+                title="Junta produtos repetidos com o mesmo código interno, somando os saldos em estoque."
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 transition disabled:opacity-50"
+              >
+                {isConsolidating ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden="true" />
+                ) : (
+                  <Layers className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                )}
+                {isConsolidating ? 'Unificando...' : 'Juntar Duplicados'}
+              </button>
+            )
           )}
 
           {canCreateInventoryProduct && (
@@ -495,34 +521,38 @@ export function InventoryListPage() {
                         )}
                       </div>
                     </div>
-                    {canEditInventoryProduct && (
+                    {(canEditInventoryProduct || canDeleteInventoryProduct) && (
                       <div className="flex items-center gap-2 self-end sm:self-auto">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigate(`/orcafacil/inventory/${item.id}/edit`)
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                            isAwaiting
-                              ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold'
-                              : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-700 hover:text-blue-700 dark:hover:text-blue-400'
-                          }`}
-                          aria-label={`Editar ${item.name}`}
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                          {isAwaiting ? 'Completar cadastro' : 'Editar'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setItemToDelete(item)
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 hover:border-red-300"
-                          aria-label={`Excluir ${item.name}`}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          Excluir
-                        </button>
+                        {canEditInventoryProduct && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigate(`/orcafacil/inventory/${item.id}/edit`)
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                              isAwaiting
+                                ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold'
+                                : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-700 hover:text-blue-700 dark:hover:text-blue-400'
+                            }`}
+                            aria-label={`Editar ${item.name}`}
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                            {isAwaiting ? 'Completar cadastro' : 'Editar'}
+                          </button>
+                        )}
+                        {canDeleteInventoryProduct && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setItemToDelete(item)
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 hover:border-red-300"
+                            aria-label={`Excluir ${item.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Excluir
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

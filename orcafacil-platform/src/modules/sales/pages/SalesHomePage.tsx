@@ -254,10 +254,10 @@ export function SalesHomePage() {
       {!canAccessQuickSale && !canAccessPdv && !canAccessSearchSales && !canAccessInvoices ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
           <p className="font-semibold text-sm">
-            Nenhuma funcionalidade de Vendas está liberada para a sua empresa.
+            Nenhuma funcionalidade de Vendas está liberada para o seu usuário.
           </p>
           <p className="text-xs text-amber-700/80 dark:text-amber-400 mt-1">
-            Entre em contato com o suporte da Direct Gest — Sistema de Gestão para liberação de páginas e recursos.
+            Caso precise acessar estas funções, solicite a liberação ao administrador da sua empresa.
           </p>
         </div>
       ) : (

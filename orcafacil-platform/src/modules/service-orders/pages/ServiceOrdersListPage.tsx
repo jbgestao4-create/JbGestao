@@ -65,8 +65,10 @@ export function ServiceOrdersListPage() {
   const { user, profile } = useAuth()
   const { currentOrganization } = useOrganization()
   const operatorName = profile?.displayName || user?.email?.split('@')[0] || 'Técnico'
-  const { canAccessSubFeature } = useModuleAccess()
+  const { canAccessSubFeature, canAccessDashboardModule } = useModuleAccess()
   const canCreateOrder = canAccessSubFeature('MOD-10_CREATE')
+  const canCreateSale = canAccessSubFeature('MOD-01_QUICK_SALE')
+  const canAccessQuotes = canAccessDashboardModule('MOD-04')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [orders, setOrders] = useState<ServiceOrderListItem[]>([])
@@ -805,7 +807,7 @@ export function ServiceOrdersListPage() {
                       {/* Ações */}
                       <td className="px-3 py-3 align-top text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {o.status === 'pending_approval' && (
+                          {o.status === 'pending_approval' && canAccessQuotes && (
                             <Link
                               to="/orcafacil/quotes?status=sent"
                               className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300 px-2.5 py-1.5 text-xs font-bold shadow-2xs transition-colors whitespace-nowrap"
@@ -834,10 +836,10 @@ export function ServiceOrdersListPage() {
                               type="button"
                               onClick={() => void handleStatusChange(o.id, 'ready')}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-                              title="Finalizar O.S. e liberar para pagamento na tela de vendas"
+                              title="Marcar serviço como pronto e liberar para cobrança na tela de vendas"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              Finalizar O.S.
+                              Marcar como Pronta
                             </button>
                           )}
 
@@ -853,7 +855,7 @@ export function ServiceOrdersListPage() {
                             </button>
                           )}
 
-                          {!o.saleId && o.status === 'ready' && (
+                          {!o.saleId && o.status === 'ready' && canCreateSale && (
                             <Link
                               to={`/orcafacil/sales/new?serviceOrderId=${o.id}`}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap"

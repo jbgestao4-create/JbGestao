@@ -404,10 +404,12 @@ export function DashboardPage() {
   }
 
   const connectionLabel = {
-    checking: 'Verificando conexão',
-    connected: 'Online • Sincronizado',
-    offline: 'Sem conexão com o banco',
+    checking: 'Verificando conexão...',
+    connected: 'Sistema conectado',
+    offline: 'Sem conexão no momento',
   }[connectionStatus]
+
+  const canAccessAgenda = canAccessDashboardModule('MOD-12')
 
   return (
     <div className="bg-slate-50 dark:bg-[#0b0f19] text-slate-900 dark:text-slate-100">
@@ -415,7 +417,7 @@ export function DashboardPage() {
         <section className="relative">
           <div className="row g-4 items-stretch">
             {/* LADO ESQUERDO: ANÚNCIOS (Maior e rotativo de 3s) */}
-            <div className="col-12 col-lg-7 flex flex-col min-h-[260px] sm:min-h-[340px]">
+            <div className={`${canAccessAgenda ? 'col-12 col-lg-7' : 'col-12'} flex flex-col min-h-[260px] sm:min-h-[340px]`}>
               <AnnouncementCarousel
                 firstName={firstName}
                 initialAnnouncements={initialAnnouncements}
@@ -423,17 +425,19 @@ export function DashboardPage() {
               />
             </div>
 
-            {/* LADO DIREITO: AGENDA (Maior, branca no modo claro, escura no modo escuro) */}
-            <div className="col-12 col-lg-5 flex flex-col min-h-[300px] sm:min-h-[340px]">
-              <AgendaHeroWidget
-                organizationId={currentOrganization?.id}
-                userId={user?.id}
-                operatorName={accountName}
-                connectionLabel={connectionLabel}
-                connectionStatus={connectionStatus}
-                onOpenFullAgenda={() => void navigate('/agenda')}
-              />
-            </div>
+            {/* LADO DIREITO: AGENDA (visível apenas quando o usuário possui acesso ao módulo MOD-12) */}
+            {canAccessAgenda && (
+              <div className="col-12 col-lg-5 flex flex-col min-h-[300px] sm:min-h-[340px]">
+                <AgendaHeroWidget
+                  organizationId={currentOrganization?.id}
+                  userId={user?.id}
+                  operatorName={accountName}
+                  connectionLabel={connectionLabel}
+                  connectionStatus={connectionStatus}
+                  onOpenFullAgenda={() => void navigate('/agenda')}
+                />
+              </div>
+            )}
           </div>
         </section>
 
@@ -468,7 +472,7 @@ export function DashboardPage() {
                 }}
                 className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
-                {isModulesExpanded ? 'Minimize Módulos' : 'Mostrar Módulos'}
+                {isModulesExpanded ? 'Ocultar Módulos' : 'Mostrar Módulos'}
                 {isModulesExpanded ? (
                   <ChevronUp aria-hidden="true" className="h-4 w-4" />
                 ) : (

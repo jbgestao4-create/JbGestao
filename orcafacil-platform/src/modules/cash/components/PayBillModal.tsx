@@ -334,7 +334,9 @@ export function PayBillModal({
             />
             <div className="space-y-0.5">
               <span className="text-zinc-800 dark:text-zinc-200 block font-semibold">
-                Realizar sangria no Caixa Geral
+                {paymentMethod === 'money'
+                  ? 'Descontar este pagamento do dinheiro no Caixa Geral (Sangria)'
+                  : 'Descontar este pagamento do Saldo em Conta da empresa'}
               </span>
               <span className="text-[11px] text-zinc-600 dark:text-zinc-400 block">
                 {paymentMethod === 'money' ? (

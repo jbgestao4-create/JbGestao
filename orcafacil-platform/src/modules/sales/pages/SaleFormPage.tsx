@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService, type Customer } from '@modules/customers/services/customer.service'
 import { inventoryService } from '@modules/inventory/services/inventory.service'
 import { quoteService, type QuoteDetail } from '@modules/orcafacil/services/quote.service'
@@ -73,6 +74,11 @@ interface CartItem {
 export function SaleFormPage() {
   const { user, profile } = useAuth()
   const { currentOrganization } = useOrganization()
+  const { canAccessDashboardModule, canAccessSubFeature } = useModuleAccess()
+  const canSearchSales = canAccessSubFeature('MOD-01_SEARCH')
+  const canAccessCash = canAccessDashboardModule('MOD-05')
+  const canAccessAgenda = canAccessDashboardModule('MOD-12')
+  const [confirmClearCart, setConfirmClearCart] = useState(false)
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const quoteId = searchParams.get('quoteId')
@@ -632,6 +638,11 @@ export function SaleFormPage() {
       }
     }
 
+    if (paymentMethod === 'on_credit' && (isConsumidorFinal || !selectedCustomerId)) {
+      setError('Para vendas "A Prazo", selecione um cliente cadastrado antes de finalizar.')
+      return
+    }
+
     if (forwardToSchedule && !scheduleDate) {
       setError('Informe o dia do agendamento para atribuição.')
       return
@@ -775,10 +786,10 @@ export function SaleFormPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-                Frente de Caixa
+                Nova Venda (Balcão)
               </h1>
               <p className="mt-0.5 text-sm text-gray-500">
-                Emissão ágil de venda com baixa de estoque e faturamento no caixa.
+                Emissão ágil de venda com baixa de estoque e lançamento automático no caixa.
               </p>
             </div>
           </div>
@@ -786,7 +797,7 @@ export function SaleFormPage() {
           <div className="hidden sm:flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-700">
               <Zap className="h-3.5 w-3.5" />
-              PDV Conectado ao Estoque
+              Integrado ao Estoque e Caixa
             </span>
           </div>
         </div>
@@ -802,10 +813,18 @@ export function SaleFormPage() {
             <div>
               <p className="text-sm font-bold">Caixa Fechado</p>
               <p className="text-xs text-amber-800 dark:text-amber-300">
-                É obrigatório que o Caixa Geral ou o terminal PDV esteja aberto para realizar uma nova venda e baixar estoque.
+                É necessário que o Caixa Geral esteja aberto antes de finalizar uma nova venda e dar baixa no estoque.
               </p>
             </div>
           </div>
+          {canAccessCash && (
+            <Link
+              to="/cash"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-amber-700"
+            >
+              Abrir Caixa Geral
+            </Link>
+          )}
         </div>
       )}
 
@@ -1018,7 +1037,7 @@ export function SaleFormPage() {
               <div className="relative">
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   {itemTypeToAdd === 'product'
-                    ? 'Localizar produto por Nome, Código SKU ou Código de Barras (EAN):'
+                    ? 'Localizar produto por Nome, Código interno ou Código de barras:'
                     : 'Localizar serviço por Nome ou Código:'}
                 </label>
                 <div className="relative">
@@ -1215,15 +1234,41 @@ export function SaleFormPage() {
                 <span>Itens da Venda ({cart.length})</span>
               </div>
               {cart.length > 0 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setCart([])}
-                  className="h-7 text-xs text-red-600 hover:bg-red-50"
-                >
-                  Limpar Carrinho
-                </Button>
+                confirmClearCart ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setCart([])
+                        setConfirmClearCart(false)
+                      }}
+                      className="h-7 text-xs bg-red-600 text-white hover:bg-red-700"
+                    >
+                      Confirmar limpeza
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setConfirmClearCart(false)}
+                      className="h-7 text-xs text-gray-600 hover:bg-gray-100"
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmClearCart(true)}
+                    className="h-7 text-xs text-red-600 hover:bg-red-50"
+                  >
+                    Limpar Carrinho
+                  </Button>
+                )
               )}
             </CardHeader>
             <CardContent className="p-0">
@@ -1419,20 +1464,22 @@ export function SaleFormPage() {
               </div>
 
               {/* ENCAMINHAR PARA AGENDA */}
-              <ForwardToScheduleCard
-                enabled={forwardToSchedule}
-                onChangeEnabled={setForwardToSchedule}
-                date={scheduleDate}
-                onChangeDate={setScheduleDate}
-                time={scheduleTime}
-                onChangeTime={setScheduleTime}
-                assignedTo={scheduleAssignedTo}
-                onChangeAssignedTo={setScheduleAssignedTo}
-                notes={scheduleNotes}
-                onChangeNotes={setScheduleNotes}
-                title="Encaminhar para agenda"
-                description="Agendar data de entrega, instalação ou atendimento para esta venda."
-              />
+              {canAccessAgenda && (
+                <ForwardToScheduleCard
+                  enabled={forwardToSchedule}
+                  onChangeEnabled={setForwardToSchedule}
+                  date={scheduleDate}
+                  onChangeDate={setScheduleDate}
+                  time={scheduleTime}
+                  onChangeTime={setScheduleTime}
+                  assignedTo={scheduleAssignedTo}
+                  onChangeAssignedTo={setScheduleAssignedTo}
+                  notes={scheduleNotes}
+                  onChangeNotes={setScheduleNotes}
+                  title="Encaminhar para agenda"
+                  description="Agendar data de entrega, instalação ou atendimento para esta venda."
+                />
+              )}
 
               {/* Botão de Finalizar Venda */}
               <Button
@@ -1459,7 +1506,7 @@ export function SaleFormPage() {
         sale={completedSale}
         onClose={() => {
           setShowReceipt(false)
-          void navigate('/orcafacil/sales/search')
+          void navigate(canSearchSales ? '/orcafacil/sales/search' : '/orcafacil/sales')
         }}
       />
     </div>

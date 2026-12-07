@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService, type Customer } from '@modules/customers/services/customer.service'
 import { inventoryService } from '@modules/inventory/services/inventory.service'
 import { serviceService, type ServiceListItem } from '@modules/services/services/service.service'
@@ -107,6 +108,8 @@ export function ServiceOrderFormPage() {
   const navigate = useNavigate()
   const { user, profile } = useAuth()
   const { currentOrganization } = useOrganization()
+  const { canAccessDashboardModule } = useModuleAccess()
+  const canAccessAgenda = canAccessDashboardModule('MOD-12')
 
   const operatorName = profile?.displayName || user?.email?.split('@')[0] || 'Técnico'
 
@@ -1493,7 +1496,7 @@ export function ServiceOrderFormPage() {
           </div>
 
           <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 p-3 text-[11px] text-blue-900 dark:text-blue-200 leading-relaxed">
-            <strong>Termo de Consentimento e Sigilo (MOD-10 / LGPD):</strong> Ao registrar a senha de desbloqueio do equipamento (<code>device_password</code>) e fotos de vistoria, certifique-se de colher a autorização do cliente na via impressa ou digital da O.S. para realização dos testes técnicos. A guarda física do aparelho e o sigilo das credenciais informadas competem exclusivamente à equipe da empresa contratante, eximindo a fornecedora do software de responsabilidade sobre o manuseio do dispositivo.
+            <strong>Termo de Consentimento e Sigilo:</strong> Ao registrar a senha de desbloqueio do equipamento e as fotos de vistoria, certifique-se de colher a autorização do cliente na via impressa ou digital da O.S. para realização dos testes técnicos. A guarda física do aparelho e o sigilo das credenciais informadas competem exclusivamente à equipe da sua empresa.
           </div>
 
           {/* Checklist de Avarias */}
@@ -1874,7 +1877,7 @@ export function ServiceOrderFormPage() {
                   <ListBox
                     label="Selecionar Produto / Peça Cadastrado (Módulo Estoque)"
                     placeholder="Selecione um produto / peça do estoque..."
-                    searchPlaceholder="Buscar produto por nome ou código SKU..."
+                    searchPlaceholder="Buscar produto por nome ou código..."
                     searchable
                     value={selectedProduct?.id || ''}
                     onChange={(val) => handleChooseProductById(val as string)}
@@ -2110,20 +2113,22 @@ export function ServiceOrderFormPage() {
       )}
 
       {/* ENCAMINHAR PARA AGENDA */}
-      <ForwardToScheduleCard
-        enabled={forwardToSchedule}
-        onChangeEnabled={setForwardToSchedule}
-        date={scheduleDate}
-        onChangeDate={setScheduleDate}
-        time={scheduleTime}
-        onChangeTime={setScheduleTime}
-        assignedTo={scheduleAssignedTo}
-        onChangeAssignedTo={setScheduleAssignedTo}
-        notes={scheduleNotes}
-        onChangeNotes={setScheduleNotes}
-        title="Encaminhar para agenda"
-        description="Quando marcada, gera um agendamento na Agenda para o diagnóstico, manutenção ou entrega do equipamento."
-      />
+      {canAccessAgenda && (
+        <ForwardToScheduleCard
+          enabled={forwardToSchedule}
+          onChangeEnabled={setForwardToSchedule}
+          date={scheduleDate}
+          onChangeDate={setScheduleDate}
+          time={scheduleTime}
+          onChangeTime={setScheduleTime}
+          assignedTo={scheduleAssignedTo}
+          onChangeAssignedTo={setScheduleAssignedTo}
+          notes={scheduleNotes}
+          onChangeNotes={setScheduleNotes}
+          title="Encaminhar para agenda"
+          description="Quando marcada, gera um agendamento na Agenda para o diagnóstico, manutenção ou entrega do equipamento."
+        />
+      )}
 
       {/* Barra de Ações Final */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">

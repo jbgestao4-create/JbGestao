@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { Button } from '@shared/components/ui/Button'
 import { Card, CardContent } from '@shared/components/ui/Card'
 import { ConfirmActionDialog } from '@shared/components/ConfirmActionDialog'
@@ -52,6 +53,8 @@ function getLocalDateValue() {
 
 export function SupplierFormPage() {
   const { currentOrganization } = useOrganization()
+  const { canAccessSubFeature } = useModuleAccess()
+  const canCreateOrEdit = canAccessSubFeature('MOD-06_CREATE')
   const navigate = useNavigate()
   const { supplierId } = useParams()
   const isEditing = supplierId !== undefined
@@ -343,6 +346,27 @@ export function SupplierFormPage() {
   if (isLoadingSupplier) {
     return (
       <div className="p-8 text-center text-sm text-gray-500">Carregando ficha do fornecedor...</div>
+    )
+  }
+
+  if (!canCreateOrEdit) {
+    return (
+      <div className="mx-auto max-w-xl py-12 text-center space-y-4">
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Acesso Restrito</h2>
+        <p className="text-sm text-gray-600 dark:text-slate-400">
+          Sua função atual permite apenas consultar fornecedores. Solicite ao administrador da empresa caso precise cadastrar ou editar fornecedores.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void navigate('/orcafacil/suppliers')
+          }}
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Voltar para fornecedores
+        </Button>
+      </div>
     )
   }
 

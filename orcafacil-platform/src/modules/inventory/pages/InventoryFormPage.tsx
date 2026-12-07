@@ -1813,7 +1813,7 @@ export function InventoryFormPage() {
                   }}
                 />
                 <Input
-                  label="2. Margem desejada (%)"
+                  label="2. Acréscimo sobre compra (%)"
                   type="number"
                   min="0"
                   step="0.01"
@@ -2078,10 +2078,16 @@ export function InventoryFormPage() {
               </div>
 
               <div>
-                <h3 className="mb-3 text-sm font-semibold text-gray-800">Informações fiscais</h3>
+                <h3 className="mb-1 text-sm font-semibold text-gray-800">
+                  Informações fiscais (opcional — para Nota Fiscal)
+                </h3>
+                <p className="mb-3 text-xs text-gray-500">
+                  Estes códigos são usados apenas na emissão de NF-e/NFC-e. Se não souber, consulte seu contador ou mantenha os dados importados da nota.
+                </p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
                     label="NCM"
+                    helperText="Código fiscal de 8 dígitos da mercadoria."
                     value={form.fiscalNcm}
                     onChange={(event) => {
                       updateForm('fiscalNcm', event.target.value)
@@ -2089,6 +2095,7 @@ export function InventoryFormPage() {
                   />
                   <Input
                     label="CEST"
+                    helperText="Código especificador (quando exigido na nota)."
                     value={form.fiscalCest}
                     onChange={(event) => {
                       updateForm('fiscalCest', event.target.value)
@@ -2102,7 +2109,7 @@ export function InventoryFormPage() {
                     }}
                   />
                   <Input
-                    label="GTIN/EAN"
+                    label="GTIN/EAN (Código de barras)"
                     value={form.gtin}
                     onChange={(event) => {
                       updateForm('gtin', event.target.value)

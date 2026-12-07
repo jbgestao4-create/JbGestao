@@ -766,12 +766,14 @@ export const router = createBrowserRouter([
     ),
   },
 
-  // Módulo de Agenda & Compromissos
+  // Módulo de Agenda & Compromissos (MOD-12)
   {
     path: '/agenda',
     element: (
       <ProtectedRoute>
-        <AgendaPage />
+        <RequireDashboardModule moduleCode="MOD-12">
+          <AgendaPage />
+        </RequireDashboardModule>
       </ProtectedRoute>
     ),
   },

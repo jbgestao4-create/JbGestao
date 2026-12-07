@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
+import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { Card, CardContent } from '@shared/components/ui/Card'
 import { Button } from '@shared/components/ui/Button'
 import { formatCurrency } from '@shared/utils/monetary'
@@ -33,6 +34,9 @@ import { LinkedQuoteModal } from '../components/LinkedQuoteModal'
 
 export function SalesListPage() {
   const { currentOrganization } = useOrganization()
+  const { canAccessSubFeature } = useModuleAccess()
+  const canCreateQuickSale = canAccessSubFeature('MOD-01_QUICK_SALE')
+  const canAccessInvoices = canAccessSubFeature('MOD-01_INVOICES')
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
@@ -45,8 +49,8 @@ export function SalesListPage() {
         currentOrganization.accessPlanName.toLowerCase().includes('emiss'),
     )
 
-  const [sales, setSales] = useState<SaleListItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const hasFiscalPermission = hasFullFiscalAccessPlan && canAccessInvoices
+  const [actionError, setActionError] = useState('')
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState('')
@@ -57,6 +61,8 @@ export function SalesListPage() {
   const [selectedSaleDetail, setSelectedSaleDetail] = useState<SaleDetail | null>(null)
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
   const [fiscalModalOpen, setFiscalModalOpen] = useState(false)
+  const [sales, setSales] = useState<SaleListItem[]>([])
+  const [isLoading, setIsLoading] = useState(true)
   const [isFaturando, setIsFaturando] = useState<string | null>(null)
 
   // Orçamento vinculado
@@ -137,24 +143,26 @@ export function SalesListPage() {
 
   const handleOpenLinkedQuote = async (quoteId: string) => {
     if (!currentOrganization) return
+    setActionError('')
     const res = await quoteService.getQuote(currentOrganization.id, quoteId)
     if (res.success) {
       setSelectedLinkedQuote(res.data)
       setLinkedQuoteModalOpen(true)
     } else {
-      alert(res.error || 'Não foi possível carregar os detalhes do orçamento.')
+      setActionError(res.error || 'Não foi possível carregar os detalhes do orçamento.')
     }
   }
 
   const handleFaturarAgora = async (quoteId: string) => {
     if (!currentOrganization) return
+    setActionError('')
     setIsFaturando(quoteId)
     const res = await salesService.faturarOrcamento(currentOrganization.id, quoteId, 'money')
     setIsFaturando(null)
     if (res.success) {
       await loadSales()
     } else {
-      alert(res.error)
+      setActionError(res.error || 'Não foi possível faturar o pedido.')
     }
   }
 
@@ -179,24 +187,42 @@ export function SalesListPage() {
                 Consultar Vendas e Faturamento
               </h1>
               <p className="mt-0.5 text-sm text-gray-500">
-                {hasFullFiscalAccessPlan
+                {hasFiscalPermission
                   ? 'Histórico de pedidos, faturamento e emissão de notas fiscais.'
                   : 'Histórico de pedidos e faturamento de vendas.'}
               </p>
             </div>
           </div>
 
-          <Button
-            onClick={() => {
-              void navigate('/orcafacil/sales/new')
-            }}
-            className="gap-2 bg-blue-600 hover:bg-blue-700 rounded-xl"
-          >
-            <Plus className="h-4 w-4" />
-            Nova Venda (PDV)
-          </Button>
+          {canCreateQuickSale && (
+            <Button
+              onClick={() => {
+                void navigate('/orcafacil/sales/new')
+              }}
+              className="gap-2 bg-blue-600 hover:bg-blue-700 rounded-xl"
+            >
+              <Plus className="h-4 w-4" />
+              Nova Venda
+            </Button>
+          )}
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-xs font-semibold underline"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       {/* Cards de Métricas */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -350,7 +376,7 @@ export function SalesListPage() {
                     <th className="px-3 py-3 text-center font-semibold">Itens</th>
                     <th className="px-3 py-3 text-right font-semibold">Total</th>
                     <th className="px-3 py-3 font-semibold">Pagamento</th>
-                    {hasFullFiscalAccessPlan && (
+                    {hasFiscalPermission && (
                       <th className="px-3 py-3 text-center font-semibold">Fiscal</th>
                     )}
                     <th className="px-3 py-3 text-center font-semibold">Status</th>
@@ -420,7 +446,7 @@ export function SalesListPage() {
                             {PAYMENT_METHOD_LABELS[s.paymentMethod]}
                           </span>
                         </td>
-                        {hasFullFiscalAccessPlan && (
+                        {hasFiscalPermission && (
                           <td className="px-3 py-3 text-center whitespace-nowrap">
                             {s.hasFiscalInvoice ? (
                               <button
@@ -495,7 +521,7 @@ export function SalesListPage() {
                               <Printer className="h-3.5 w-3.5" />
                             </Button>
 
-                            {hasFullFiscalAccessPlan && (
+                            {hasFiscalPermission && (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -526,7 +552,7 @@ export function SalesListPage() {
         onClose={() => setReceiptModalOpen(false)}
       />
 
-      {hasFullFiscalAccessPlan && (
+      {hasFiscalPermission && (
         <FiscalInvoiceModal
           open={fiscalModalOpen}
           sale={selectedSaleDetail}

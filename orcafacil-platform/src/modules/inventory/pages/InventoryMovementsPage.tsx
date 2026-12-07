@@ -113,7 +113,7 @@ function getMovementBadge(type: string, isEntry: boolean) {
 
 export function InventoryMovementsPage() {
   const { currentOrganization } = useOrganization()
-  const { canMoveInventory, inventoryAccessLevel } = useModuleAccess()
+  const { canMoveInventory, canEditInventoryProduct, inventoryAccessLevel } = useModuleAccess()
   const navigate = useNavigate()
   const { inventoryItemId } = useParams()
 
@@ -723,14 +723,16 @@ export function InventoryMovementsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 self-end sm:self-center">
-                    <Link
-                      to={`/orcafacil/inventory/${activeItem.id}/edit`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 hover:text-blue-600"
-                    >
-                      Editar produto
-                    </Link>
-                  </div>
+                  {canEditInventoryProduct && (
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <Link
+                        to={`/orcafacil/inventory/${activeItem.id}/edit`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 hover:text-blue-600"
+                      >
+                        Editar produto
+                      </Link>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -1039,20 +1041,22 @@ export function InventoryMovementsPage() {
                 </CardContent>
               </Card>
 
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          if (inventoryItemId) {
-                            void navigate(`/orcafacil/inventory/${inventoryItemId}/edit`)
-                          }
-                        }}
-                      >
-                        Editar dados do produto
-                      </Button>
-                    </div>
+                    {canEditInventoryProduct && (
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            if (inventoryItemId) {
+                              void navigate(`/orcafacil/inventory/${inventoryItemId}/edit`)
+                            }
+                          }}
+                        >
+                          Editar dados do produto
+                        </Button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <Card className="rounded-xl shadow-sm">
