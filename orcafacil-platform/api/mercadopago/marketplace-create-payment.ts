@@ -8,7 +8,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST')
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Idempotency-Key'
   )
 
   if (req.method === 'OPTIONS') {
@@ -153,8 +153,43 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // 4. Monta payload oficial da API v1/payments do Mercado Pago
-    const idempotencyKey = crypto.randomUUID()
+    // 4. Monta payload oficial da API v1/payments do Mercado Pago com chave de idempotência do cliente (ou fallback)
+    const rawClientKey =
+      (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()) ||
+      (typeof req.headers?.['x-idempotency-key'] === 'string' && req.headers['x-idempotency-key'].trim()) ||
+      ''
+    const idempotencyKey = rawClientKey || crypto.randomUUID()
+
+    // Se o cliente reenviou com a mesma chave, verifica se já existe transação criada no banco
+    if (rawClientKey) {
+      const existingTxRes = await fetch(
+        `${supabaseUrl}/rest/v1/marketplace_payment_transactions?organization_id=eq.${encodeURIComponent(organizationId)}&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=*&limit=1`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+        },
+      )
+      if (existingTxRes.ok) {
+        const existingTxRows = await existingTxRes.json().catch(() => [])
+        const existingTx = existingTxRows?.[0]
+        if (existingTx) {
+          return res.status(200).json({
+            success: true,
+            idempotentReplay: true,
+            transactionId: existingTx.id,
+            mpPaymentId: existingTx.mp_payment_id,
+            status: existingTx.status,
+            qrCode: existingTx.pix_qr_code,
+            qrCodeBase64: existingTx.pix_qr_code_base64,
+            ticketUrl: existingTx.boleto_url || existingTx.pix_ticket_url,
+            digitableLine: existingTx.boleto_barcode,
+            expiresAt: existingTx.expires_at,
+          })
+        }
+      }
+    }
     const officialAmount = Number(Number(order.total).toFixed(2))
     const rawName = (payer?.name || order.customer_name || 'Cliente').trim()
     const nameParts = rawName.split(/\s+/)

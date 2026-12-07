@@ -1,5 +1,6 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import type { ServiceResult, UserProfile, UUID } from '@shared/types/common'
 import type { Session, User } from '@supabase/supabase-js'
 import { registerSystemOwnerEmail } from '@shared/utils/system-owner'
@@ -140,6 +141,22 @@ export const authService = {
     password,
   }: SignInParams): Promise<ServiceResult<{ user: User; session: Session }>> {
     try {
+      const cleanEmail = email.trim().toLowerCase()
+
+      // Política de identidade única por contexto de sessão do navegador:
+      // impede substituição silenciosa quando já existe outro usuário autenticado.
+      const existingSession = await this.getSession()
+      if (existingSession?.user) {
+        const activeEmail = (existingSession.user.email || '').trim().toLowerCase()
+        if (activeEmail && activeEmail !== cleanEmail) {
+          return {
+            success: false,
+            error:
+              'Já existe outro usuário autenticado neste navegador. Encerre a sessão atual antes de entrar com outra conta.',
+          }
+        }
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -153,6 +170,9 @@ export const authService = {
       if (!data.user || !data.session) {
         return { success: false, error: 'Sessão inválida após autenticação.' }
       }
+
+      crossTabSync.setActiveIdentity(data.user.id)
+      crossTabSync.publish({ type: 'AUTH_SIGNED_IN', userId: data.user.id })
 
       return { success: true, data: { user: data.user, session: data.session } }
     } catch (err) {
@@ -204,12 +224,20 @@ export const authService = {
   /**
    * Encerra a sessão atual.
    */
-  async signOut(): Promise<ServiceResult<void>> {
+  async signOut(reason: 'manual' | 'inactivity' | 'expired' | 'revoked' = 'manual'): Promise<ServiceResult<void>> {
     try {
+      const currentSession = await this.getSession()
+      const currentUserId = currentSession?.user?.id ?? null
       const { error } = await supabase.auth.signOut()
       if (error) {
         return { success: false, error: 'Erro ao encerrar a sessão.' }
       }
+      crossTabSync.clearActiveIdentity()
+      crossTabSync.publish({
+        type: 'AUTH_SIGNED_OUT',
+        userId: currentUserId,
+        reason,
+      })
       return { success: true, data: undefined }
     } catch (err) {
       logger.error('Erro no logout', err)
@@ -403,29 +431,43 @@ export const authService = {
       return inFlightRefreshPromise
     }
 
-    inFlightRefreshPromise = (async () => {
-      try {
-        const { data, error } = await supabase.auth.refreshSession()
-        if (error) {
-          const transient = isTransientAuthError(error) && !isInvalidSessionError(error)
-          logger.warn('Falha ao renovar sessão', {
-            message: error.message,
+    inFlightRefreshPromise = crossTabSync
+      .withRefreshLock(async () => {
+        try {
+          // Verifica se outra aba já renovou o token enquanto aguardávamos o lock
+          const latestSession = await this.getSession()
+          const latestExpiresAtMs = (latestSession?.expires_at ?? 0) * 1000
+          if (latestSession && latestExpiresAtMs - Date.now() >= 60_000) {
+            return { session: latestSession, isTransientError: false }
+          }
+
+          const { data, error } = await supabase.auth.refreshSession()
+          if (error) {
+            const transient = isTransientAuthError(error) && !isInvalidSessionError(error)
+            logger.warn('Falha ao renovar sessão', {
+              message: error.message,
+              transient,
+            })
+            return { session: null, isTransientError: transient }
+          }
+          if (data.session?.user?.id) {
+            crossTabSync.publish({
+              type: 'AUTH_TOKEN_REFRESHED',
+              userId: data.session.user.id,
+            })
+          }
+          return { session: data.session ?? null, isTransientError: false }
+        } catch (err) {
+          const transient = isTransientAuthError(err)
+          logger.warn('Exceção ao renovar sessão', {
+            error: err instanceof Error ? err.message : String(err),
             transient,
           })
           return { session: null, isTransientError: transient }
+        } finally {
+          inFlightRefreshPromise = null
         }
-        return { session: data.session ?? null, isTransientError: false }
-      } catch (err) {
-        const transient = isTransientAuthError(err)
-        logger.warn('Exceção ao renovar sessão', {
-          error: err instanceof Error ? err.message : String(err),
-          transient,
-        })
-        return { session: null, isTransientError: transient }
-      } finally {
-        inFlightRefreshPromise = null
-      }
-    })()
+      })
 
     return inFlightRefreshPromise
   },

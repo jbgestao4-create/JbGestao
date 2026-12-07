@@ -1,5 +1,6 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import type { CustomerType, ServiceResult, UUID } from '@shared/types/common'
 import {
   validateCustomerDocument,
@@ -248,7 +249,7 @@ export const customerService = {
   async update(
     organizationId: UUID,
     customerId: UUID,
-    params: UpdateCustomerParams,
+    params: UpdateCustomerParams & { expectedVersion?: number },
   ): Promise<ServiceResult<void>> {
     try {
       let cleanDocument: string | null | undefined = undefined
@@ -282,7 +283,7 @@ export const customerService = {
         }
       }
 
-      const { error } = await supabase
+      let updateQuery = supabase
         .from('customers')
         .update({
           name: params.name?.trim(),
@@ -304,11 +305,31 @@ export const customerService = {
         .eq('organization_id', organizationId)
         .eq('id', customerId)
 
-      if (error) {
-        logger.error('Erro ao atualizar cliente', error)
-        return { success: false, error: 'Falha ao salvar alterações do cliente.' }
+      if (typeof params.expectedVersion === 'number') {
+        const { data, error } = await updateQuery
+          .eq('version', params.expectedVersion)
+          .select('id')
+          .maybeSingle()
+
+        if (error) {
+          logger.error('Erro ao atualizar cliente', error)
+          return { success: false, error: 'Falha ao salvar alterações do cliente.' }
+        }
+        if (!data) {
+          return {
+            success: false,
+            error: 'Este registro foi alterado em outra aba. Atualize os dados antes de continuar.',
+          }
+        }
+      } else {
+        const { error } = await updateQuery
+        if (error) {
+          logger.error('Erro ao atualizar cliente', error)
+          return { success: false, error: 'Falha ao salvar alterações do cliente.' }
+        }
       }
 
+      crossTabSync.publishDataChanged('customers', organizationId, 'updated', customerId)
       return { success: true, data: undefined }
     } catch (err) {
       logger.error('Exceção ao atualizar cliente', err)

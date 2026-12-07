@@ -1,5 +1,7 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
+import { runIdempotentOperation } from '@shared/lib/idempotency'
 import { emitAuditLog } from '@shared/services/audit-logger.service'
 import type {
   InventoryItem,
@@ -79,6 +81,7 @@ interface InventoryItemRow {
   image_path: string | null
   deleted_at?: string | null
   delete_reason?: string | null
+  version?: number
   created_at: string
   updated_at: string
   suppliers?: { name: string } | { name: string }[] | null
@@ -118,6 +121,7 @@ export interface InventoryItemParams {
   trackLot: boolean
   trackSerialNumber: boolean
   fiscalNcm: string
+  expectedVersion?: number
   fiscalCest: string
   fiscalOrigin: string
   commercialUnit: string
@@ -977,7 +981,7 @@ export const inventoryService = {
       }
       const effectiveCanSell = hasSalePrice ? params.canSell : false
 
-      const { data, error } = await supabase
+      let updateQuery = supabase
         .from('inventory_items')
         .update({
           supplier_id: params.supplierId || null,
@@ -1027,6 +1031,12 @@ export const inventoryService = {
         })
         .eq('organization_id', organizationId)
         .eq('id', inventoryItemId)
+
+      if (typeof params.expectedVersion === 'number') {
+        updateQuery = updateQuery.eq('version', params.expectedVersion)
+      }
+
+      const { data, error } = await updateQuery
         .select('id')
         // The shared Supabase client is untyped; this keeps the response typed locally.
         // eslint-disable-next-line @typescript-eslint/no-deprecated
@@ -1046,7 +1056,10 @@ export const inventoryService = {
       if (!data) {
         return {
           success: false,
-          error: 'Material não encontrado ou usuário sem acesso ao estoque.',
+          error:
+            typeof params.expectedVersion === 'number'
+              ? 'Este registro foi alterado em outra aba. Atualize os dados antes de continuar.'
+              : 'Material não encontrado ou usuário sem acesso ao estoque.',
         }
       }
       const supplierResult = await this.saveSuppliers(
@@ -1070,6 +1083,7 @@ export const inventoryService = {
           category: params.category.trim() || null,
         },
       })
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao atualizar material do estoque', error)
@@ -1104,6 +1118,7 @@ export const inventoryService = {
           error: 'Material não encontrado ou usuário sem acesso ao estoque.',
         }
       }
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error(`Exceção ao ${isActive ? 'reativar' : 'desativar'} material do estoque`, error)
@@ -1138,7 +1153,8 @@ export const inventoryService = {
             entidade: 'inventory_items',
             entidadeId: inventoryItemId,
           })
-          return { success: true, data: undefined }
+          crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
+      return { success: true, data: undefined }
         }
       } catch {
         // Fallback para update direto
@@ -1157,7 +1173,8 @@ export const inventoryService = {
         .eq('id', inventoryItemId)
 
       if (!updateError) {
-        return { success: true, data: undefined }
+        crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
+      return { success: true, data: undefined }
       }
 
       // 3. Fallback se coluna deleted_at ainda não existir
@@ -1175,6 +1192,7 @@ export const inventoryService = {
         return { success: false, error: 'Não foi possível excluir o produto do estoque.' }
       }
 
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao excluir produto do estoque', error)
@@ -1235,6 +1253,7 @@ export const inventoryService = {
           error: 'Material não encontrado ou usuário sem acesso ao estoque.',
         }
       }
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao atualizar preços do material', error)
@@ -1273,6 +1292,7 @@ export const inventoryService = {
           error: 'Material não encontrado ou usuário sem acesso ao estoque.',
         }
       }
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao desativar material do estoque', error)
@@ -1360,40 +1380,52 @@ export const inventoryService = {
       documentReference: string
       supplierId: string
       movedAt: string
+      idempotencyKey?: string
     },
   ): Promise<ServiceResult<void>> {
-    try {
-      const { error } = await supabase.rpc('record_inventory_movement', {
-        p_organization_id: organizationId,
-        p_inventory_item_id: inventoryItemId,
-        p_movement_type: movement.type,
-        p_direction: movement.direction,
-        p_quantity: movement.quantity,
-        p_reason: movement.reason.trim(),
-        p_unit_price: movement.unitPrice || null,
-        p_document_reference: movement.documentReference.trim() || null,
-        p_supplier_id: movement.supplierId || null,
-        p_moved_at: movement.movedAt || new Date().toISOString(),
-        p_idempotency_key: crypto.randomUUID(),
-      })
-      if (error) {
-        logger.error('Erro ao registrar movimentação do estoque', error)
-        if (error.code === 'P0001' && error.message.includes('INSUFFICIENT_STOCK')) {
-          return { success: false, error: 'A quantidade informada é maior que o saldo disponível.' }
-        }
-        if (error.code === '42501') {
-          return {
-            success: false,
-            error: 'Seu usuário não tem permissão para movimentar o estoque.',
+    return runIdempotentOperation(
+      `inventory:movement:${inventoryItemId}:${movement.direction}`,
+      async (idempotencyKey) => {
+        try {
+          const { error } = await supabase.rpc('record_inventory_movement', {
+            p_organization_id: organizationId,
+            p_inventory_item_id: inventoryItemId,
+            p_movement_type: movement.type,
+            p_direction: movement.direction,
+            p_quantity: movement.quantity,
+            p_reason: movement.reason.trim(),
+            p_unit_price: movement.unitPrice || null,
+            p_document_reference: movement.documentReference.trim() || null,
+            p_supplier_id: movement.supplierId || null,
+            p_moved_at: movement.movedAt || new Date().toISOString(),
+            p_idempotency_key: idempotencyKey,
+          })
+          if (error) {
+            logger.error('Erro ao registrar movimentação do estoque', error)
+            if (error.code === 'P0001' && error.message.includes('INSUFFICIENT_STOCK')) {
+              return {
+                success: false,
+                error: 'Seu estoque foi atualizado em outra operação. A quantidade informada é maior que o saldo disponível.',
+              }
+            }
+            if (error.code === '42501') {
+              return {
+                success: false,
+                error: 'Seu usuário não tem permissão para movimentar o estoque.',
+              }
+            }
+            return { success: false, error: 'Não foi possível registrar a movimentação.' }
           }
-        }
-        return { success: false, error: 'Não foi possível registrar a movimentação.' }
-      }
+          crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
+          crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
-    } catch (error) {
-      logger.error('Exceção ao registrar movimentação do estoque', error)
-      return { success: false, error: 'Erro inesperado ao registrar movimentação.' }
-    }
+        } catch (error) {
+          logger.error('Exceção ao registrar movimentação do estoque', error)
+          return { success: false, error: 'Erro inesperado ao registrar movimentação.' }
+        }
+      },
+      { explicitKey: movement.idempotencyKey, preserveKeyOnError: true },
+    )
   },
 
   async saveSuppliers(
@@ -1436,6 +1468,7 @@ export const inventoryService = {
           error: 'O material foi salvo, mas não foi possível vincular os fornecedores.',
         }
       }
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated', inventoryItemId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao salvar fornecedores do material', error)

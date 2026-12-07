@@ -1,5 +1,7 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
+import { runIdempotentOperation } from '@shared/lib/idempotency'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type { BoletoCategory } from './boleto-pdf-parser.service'
 import { cashSessionService } from './cash-session.service'
@@ -97,6 +99,7 @@ export interface PayCashBillParams {
   notes?: string | null
   operatorName?: string | null
   userId?: string | null
+  idempotencyKey?: string
 }
 
 const DISMISSED_ALERTS_KEY_PREFIX = 'orcafacil_dismissed_bill_alerts_'
@@ -530,6 +533,18 @@ export const cashBillsService = {
     billId: string,
     params: PayCashBillParams,
   ): Promise<ServiceResult<CashBill>> {
+    return runIdempotentOperation(
+      `cash:payBill:${billId}`,
+      async (idempotencyKey) => this._executePayBill(organizationId, billId, { ...params, idempotencyKey }),
+      { explicitKey: params.idempotencyKey, preserveKeyOnError: true },
+    )
+  },
+
+  async _executePayBill(
+    organizationId: UUID,
+    billId: string,
+    params: PayCashBillParams & { idempotencyKey: string },
+  ): Promise<ServiceResult<CashBill>> {
     try {
       const listRes = await this.listBills(organizationId)
       const existing = listRes.success ? listRes.data.find((b) => b.id === billId) : null
@@ -592,9 +607,48 @@ export const cashBillsService = {
         }
       }
 
-      // Se houver caixa aberto e estiver marcado para realizar a sangria:
-      // - Dinheiro ('money') desconta do Saldo Físico (gaveta)
-      // - PIX, Cartões ou Sangrias p/ Conta descontam do Saldo em Conta
+      // Execução atômica e idempotente via RPC no PostgreSQL
+      if (typeof supabase.rpc === 'function') {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('pay_cash_bill_atomic', {
+          p_organization_id: organizationId,
+          p_bill_id: billId,
+          p_payment_method: params.paymentMethod,
+          p_paid_amount: Number(paidAmountStr),
+          p_session_id: targetSessionId,
+          p_deduct_from_open_session: params.deductFromOpenSession !== false,
+          p_attachment_url: finalAttachmentUrl || existing.attachmentDataUrl || null,
+          p_attachment_name: finalAttachmentName || existing.attachmentName || null,
+          p_notes: params.notes || null,
+          p_idempotency_key: params.idempotencyKey,
+        })
+
+        if (!rpcErr && rpcRes) {
+          const parsed = rpcRes as {
+            success?: boolean
+            code?: string
+            error?: string
+            bill?: CashBillRow
+          }
+          if (!parsed.success) {
+            return {
+              success: false,
+              error: parsed.error || 'Não foi possível registrar o pagamento do boleto.',
+            }
+          }
+          if (parsed.bill) {
+            crossTabSync.publishDataChanged('cash_bills', organizationId, 'paid', billId)
+            crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', targetSessionId)
+            return { success: true, data: mapBillRow(parsed.bill) }
+          }
+        }
+
+        if (rpcErr && rpcErr.code !== 'PGRST202' && rpcErr.code !== '42883') {
+          logger.error('Erro na RPC pay_cash_bill_atomic', rpcErr)
+          return { success: false, error: 'Não foi possível registrar o pagamento no Supabase.' }
+        }
+      }
+
+      // Fallback legado caso a migração 00157 ainda não esteja aplicada no banco
       const shouldDeductFromCashDrawer = params.deductFromOpenSession !== false
 
       if (targetSessionId && shouldDeductFromCashDrawer) {
@@ -664,6 +718,9 @@ export const cashBillsService = {
           : existing.notes,
         updatedAt: nowIso,
       }
+
+      crossTabSync.publishDataChanged('cash_bills', organizationId, 'paid', billId)
+      crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', targetSessionId)
 
       return { success: true, data: updatedBill }
     } catch (err) {

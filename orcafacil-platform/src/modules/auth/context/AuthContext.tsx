@@ -11,7 +11,8 @@ import type { Session, User } from '@supabase/supabase-js'
 import { authService, type SignInParams, type SignUpParams } from '../services/auth.service'
 import { cashBillsService } from '@modules/cash/services/cash-bills.service'
 import { userSessionService } from '@shared/services/user-session.service'
-import { purgeAllClientCaches } from '@shared/lib/swr-cache'
+import { purgeAllClientCaches, swrCache } from '@shared/lib/swr-cache'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import type { ServiceResult, UserProfile } from '@shared/types/common'
 
 export type FontSizePreference = 'small' | 'medium' | 'large'
@@ -33,13 +34,15 @@ interface AuthContextType {
   profile: UserProfile | null
   session: Session | null
   isLoading: boolean
+  sessionNotice: string | null
+  clearSessionNotice: () => void
   fontSizePreference: FontSizePreference
   setFontSizePreference: (preference: FontSizePreference) => void
   signIn: (params: SignInParams) => Promise<ServiceResult<{ user: User; session: Session }>>
   signUp: (
     params: SignUpParams,
   ) => Promise<ServiceResult<{ user: User | null; session: Session | null }>>
-  signOut: () => Promise<ServiceResult<void>>
+  signOut: (reason?: 'manual' | 'inactivity' | 'expired' | 'revoked') => Promise<ServiceResult<void>>
   refreshProfile: () => Promise<void>
   refreshUser: () => Promise<void>
   revalidateSession: (options?: { force?: boolean }) => Promise<void>
@@ -52,9 +55,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
   const [fontSizePreference, setFontSizePreferenceState] = useState<FontSizePreference>('medium')
   const lastUserIdRef = useRef<string | null>(null)
   const lastRevalidateAtRef = useRef<number>(0)
+
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice(null)
+  }, [])
 
   const loadProfile = useCallback(async (currentUser: User) => {
     const prof = await authService.getProfile(currentUser.id)
@@ -85,14 +93,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (validSession && validUser) {
         lastUserIdRef.current = validUser.id
+        crossTabSync.setActiveIdentity(validUser.id)
         setSession(validSession)
         setUser((prevUser) => (prevUser?.id === validUser.id ? prevUser : validUser))
         await loadProfile(validUser)
       } else if (!isTransientError) {
         const previousUserId = lastUserIdRef.current
         lastUserIdRef.current = null
+        crossTabSync.clearActiveIdentity()
         if (previousUserId) {
           purgeAllClientCaches(previousUserId)
+          setSessionNotice('Sua sessão expirou. Faça login novamente para continuar.')
+          crossTabSync.publish({
+            type: 'AUTH_SIGNED_OUT',
+            userId: previousUserId,
+            reason: 'expired',
+          })
         }
         setSession(null)
         setUser(null)
@@ -111,11 +127,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (validSession && validUser) {
         lastUserIdRef.current = validUser.id
         lastRevalidateAtRef.current = Date.now()
+        crossTabSync.setActiveIdentity(validUser.id)
         setSession(validSession)
         setUser(validUser)
         await loadProfile(validUser)
       } else {
         lastUserIdRef.current = null
+        crossTabSync.clearActiveIdentity()
         setSession(null)
         setUser(null)
         setProfile(null)
@@ -195,9 +213,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus)
     window.addEventListener('focus', handleVisibilityOrFocus)
 
+    // 4. Sincronização multiabas (login, logout, expiração, renovação de token e invalidação de cache)
+    const unsubscribeCrossTab = crossTabSync.subscribe((event) => {
+      if (!isMounted) return
+
+      if (event.type === 'AUTH_SIGNED_OUT') {
+        const prevUserId = lastUserIdRef.current ?? event.userId
+        lastUserIdRef.current = null
+        crossTabSync.clearActiveIdentity()
+        if (prevUserId) {
+          purgeAllClientCaches(prevUserId)
+        }
+        cashBillsService.clearAllAlertDismissals()
+        setSession(null)
+        setUser(null)
+        setProfile(null)
+        setIsLoading(false)
+        setSessionNotice(
+          event.reason === 'inactivity'
+            ? 'Sua sessão foi encerrada por inatividade em outra aba.'
+            : event.reason === 'expired' || event.reason === 'revoked'
+              ? 'Sua sessão expirou. Faça login novamente.'
+              : 'Sua sessão foi encerrada em outra aba.',
+        )
+        return
+      }
+
+      if (event.type === 'AUTH_SIGNED_IN' || event.type === 'AUTH_TOKEN_REFRESHED') {
+        setSessionNotice(null)
+        void revalidateSession({ force: true })
+        return
+      }
+
+      if (event.type === 'DATA_CHANGED') {
+        if (lastUserIdRef.current) {
+          swrCache.invalidateByPrefix(`u:${lastUserIdRef.current}:o:${event.organizationId}:`)
+        }
+        window.dispatchEvent(
+          new CustomEvent('jb-cross-tab-data-changed', {
+            detail: {
+              domain: event.domain,
+              action: event.action,
+              organizationId: event.organizationId,
+              entityId: event.entityId,
+              isLocal: false,
+            },
+          }),
+        )
+      }
+    })
+
     return () => {
       isMounted = false
       subscription.unsubscribe()
+      unsubscribeCrossTab()
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
       window.removeEventListener('focus', handleVisibilityOrFocus)
     }
@@ -248,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         lastUserIdRef.current = res.data.user.id
         lastRevalidateAtRef.current = Date.now()
+        setSessionNotice(null)
         cashBillsService.clearAllAlertDismissals()
         setUser(res.data.user)
         setSession(res.data.session)
@@ -263,20 +333,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return authService.signUp(params)
   }, [])
 
-  const handleSignOut = useCallback(async () => {
-    const currentUserId = user?.id ?? lastUserIdRef.current
-    void userSessionService.clearSession(user?.email || undefined)
-    const res = await authService.signOut()
-    if (res.success) {
-      lastUserIdRef.current = null
-      cashBillsService.clearAllAlertDismissals()
-      purgeAllClientCaches(currentUserId)
-      setUser(null)
-      setProfile(null)
-      setSession(null)
-    }
-    return res
-  }, [user?.email, user?.id])
+  const handleSignOut = useCallback(
+    async (reason: 'manual' | 'inactivity' | 'expired' | 'revoked' = 'manual') => {
+      const currentUserId = user?.id ?? lastUserIdRef.current
+      void userSessionService.clearSession(user?.email || undefined)
+      const res = await authService.signOut(reason)
+      if (res.success) {
+        lastUserIdRef.current = null
+        cashBillsService.clearAllAlertDismissals()
+        purgeAllClientCaches(currentUserId)
+        setUser(null)
+        setProfile(null)
+        setSession(null)
+      }
+      return res
+    },
+    [user?.email, user?.id],
+  )
 
   return (
     <AuthContext.Provider
@@ -286,6 +359,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         session,
         isLoading,
+        sessionNotice,
+        clearSessionNotice,
         fontSizePreference,
         setFontSizePreference: handleSetFontSizePreference,
         signIn: handleSignIn,

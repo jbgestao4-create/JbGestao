@@ -36,7 +36,7 @@ export function ProtectedRoute({ children, hideLayout = false }: ProtectedRouteP
   const [isPixModalOpen, setIsPixModalOpen] = useState(false)
 
   const handleInactivityLogout = useCallback(() => {
-    void signOut().then(() => {
+    void signOut('inactivity').then(() => {
       navigate('/login', { state: { inactivity: true }, replace: true })
     })
   }, [signOut, navigate])

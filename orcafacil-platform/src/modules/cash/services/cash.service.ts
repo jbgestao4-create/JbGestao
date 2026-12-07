@@ -1,5 +1,7 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
+import { runIdempotentOperation } from '@shared/lib/idempotency'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type {
   CashAccount,
@@ -276,28 +278,36 @@ export const cashService = {
 
   async registerPayment(
     organizationId: UUID,
-    params: RegisterCashPaymentParams,
+    params: RegisterCashPaymentParams & { idempotencyKey?: string },
   ): Promise<ServiceResult<void>> {
-    try {
-      const { error } = await supabase.rpc('record_cash_payment', {
-        p_organization_id: organizationId,
-        p_entry_id: params.entryId,
-        p_account_id: params.accountId,
-        p_amount: params.amount,
-        p_payment_method: params.paymentMethod,
-        p_paid_at: params.paidAt,
-        p_available_at: params.availableAt,
-        p_notes: params.notes?.trim() || null,
-      })
-      if (error) {
-        logger.error('Erro ao registrar pagamento no caixa', error)
-        return { success: false, error: getCashError(error) }
-      }
-      return { success: true, data: undefined }
-    } catch (error) {
-      logger.error('Exceção ao registrar pagamento no caixa', error)
-      return { success: false, error: 'Erro inesperado ao registrar o pagamento.' }
-    }
+    return runIdempotentOperation(
+      `cash:registerPayment:${params.entryId}`,
+      async (idempotencyKey) => {
+        try {
+          const { error } = await supabase.rpc('record_cash_payment', {
+            p_organization_id: organizationId,
+            p_entry_id: params.entryId,
+            p_account_id: params.accountId,
+            p_amount: params.amount,
+            p_payment_method: params.paymentMethod,
+            p_paid_at: params.paidAt,
+            p_available_at: params.availableAt,
+            p_notes: params.notes?.trim() || null,
+            p_idempotency_key: idempotencyKey,
+          })
+          if (error) {
+            logger.error('Erro ao registrar pagamento no caixa', error)
+            return { success: false, error: getCashError(error) }
+          }
+          crossTabSync.publishDataChanged('cash', organizationId, 'paid', params.entryId)
+          return { success: true, data: undefined }
+        } catch (error) {
+          logger.error('Exceção ao registrar pagamento no caixa', error)
+          return { success: false, error: 'Erro inesperado ao registrar o pagamento.' }
+        }
+      },
+      { explicitKey: params.idempotencyKey, preserveKeyOnError: true },
+    )
   },
 
   async cancelEntry(organizationId: UUID, entryId: UUID): Promise<ServiceResult<void>> {
@@ -310,6 +320,7 @@ export const cashService = {
         logger.error('Erro ao cancelar lançamento do caixa', error)
         return { success: false, error: getCashError(error) }
       }
+      crossTabSync.publishDataChanged('cash', organizationId, 'canceled', entryId)
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao cancelar lançamento do caixa', error)

@@ -1,5 +1,7 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
+import { runIdempotentOperation } from '@shared/lib/idempotency'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type { QuoteStatus } from '@shared/types/database'
 import { cashService } from '@modules/cash/services/cash.service'
@@ -91,6 +93,7 @@ export interface SaleMetadata {
   originServiceOrderId?: string
   originServiceOrderNumber?: string
   cardFee?: SaleCardFeeMetadata
+  idempotencyKey?: string
 }
 
 export interface SaleItemInput {
@@ -126,6 +129,7 @@ export interface CreateSaleParams {
   originServiceOrderId?: string
   originServiceOrderNumber?: string
   cardFee?: SaleCardFeeMetadata
+  idempotencyKey?: string
 }
 
 export interface SaleListItem {
@@ -517,6 +521,23 @@ export const salesService = {
     organizationId: UUID,
     params: CreateSaleParams,
   ): Promise<ServiceResult<{ saleId: UUID; saleNumber: string; fiscalInvoice?: FiscalInvoiceData }>> {
+    const contextKey = params.originServiceOrderId
+      ? `sale:os:${params.originServiceOrderId}`
+      : params.originQuoteId
+        ? `sale:quote:${params.originQuoteId}`
+        : `sale:direct:${organizationId}`
+
+    return runIdempotentOperation(
+      contextKey,
+      async (idempotencyKey) => this._executeCreateSale(organizationId, { ...params, idempotencyKey }),
+      { explicitKey: params.idempotencyKey, preserveKeyOnError: true },
+    )
+  },
+
+  async _executeCreateSale(
+    organizationId: UUID,
+    params: CreateSaleParams & { idempotencyKey: string },
+  ): Promise<ServiceResult<{ saleId: UUID; saleNumber: string; fiscalInvoice?: FiscalInvoiceData }>> {
     try {
       if (!params.items || params.items.length === 0) {
         return { success: false, error: 'Adicione pelo menos um item à venda.' }
@@ -827,7 +848,149 @@ export const salesService = {
         }
       }
 
-      // 1. Insere o cabeçalho como 'draft'
+      // Execução atômica e idempotente via RPC no PostgreSQL (transação ACID + locks + idempotency_keys)
+      const itemsForRpc = itemsWithTotals.map((item) => ({
+        inventoryItemId: item.itemType === 'service' ? null : (item.inventoryItemId || null),
+        serviceId: item.serviceId || null,
+        itemType: item.itemType || (item.serviceId ? 'service' : 'product'),
+        description: item.description,
+        unit: item.unit || 'UN',
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        total: item.total,
+        sortOrder: item.sortOrder,
+      }))
+
+      if (typeof supabase.rpc === 'function') {
+        const registerName =
+          params.isPdv !== false
+            ? cashSessionService.getSelectedRegisterName(organizationId) || 'PDV'
+            : 'Nova Venda'
+
+        const { data: atomicRes, error: atomicErr } = await supabase.rpc('create_sale_atomic', {
+          p_organization_id: organizationId,
+          p_idempotency_key: params.idempotencyKey,
+          p_customer_id: finalCustomerId,
+          p_quote_number: saleNumber,
+          p_subtotal: subtotal,
+          p_discount: discount,
+          p_total: total,
+          p_notes: fullNotes,
+          p_seller_name: params.sellerName || params.operatorName || null,
+          p_origin_quote_id: resolvedOriginQuoteId || null,
+          p_origin_service_order_id: resolvedOriginServiceOrderId || null,
+          p_payment_method: params.paymentMethod,
+          p_session_id: resolvedSessionId,
+          p_register_name: registerName,
+          p_items: itemsForRpc,
+          p_card_fee: params.cardFee || null,
+          p_is_pdv: params.isPdv ?? true,
+        })
+
+        if (!atomicErr && atomicRes) {
+          const parsed = atomicRes as {
+            success?: boolean
+            idempotent_replay?: boolean
+            data?: { saleId: UUID; saleNumber: string }
+          }
+          if (parsed.success && parsed.data?.saleId) {
+            const saleId = parsed.data.saleId
+            const effectiveSaleNumber = parsed.data.saleNumber || saleNumber
+
+            if (!parsed.idempotent_replay) {
+              if (resolvedOriginQuoteId || resolvedOriginServiceOrderId) {
+                await supabase
+                  .from('quote_service_order_history' as any)
+                  .insert({
+                    organization_id: organizationId,
+                    quote_id: resolvedOriginQuoteId || null,
+                    service_order_id: resolvedOriginServiceOrderId || null,
+                    sale_id: saleId,
+                    event_type: 'sent_to_sale',
+                    quote_version: 1,
+                    new_quote_status: resolvedOriginQuoteId ? 'completed' : null,
+                    new_os_status: resolvedOriginServiceOrderId ? 'closed' : null,
+                    new_total: total,
+                    description: `Venda #${effectiveSaleNumber} gerada e faturada (${total}) mantendo vínculo com ${[resolvedOriginQuoteNumber && `Orçamento #${resolvedOriginQuoteNumber}`, resolvedOriginServiceOrderNumber && `O.S. #${resolvedOriginServiceOrderNumber}`].filter(Boolean).join(' e ')}.`,
+                    actor_name: params.sellerName || params.operatorName || 'Vendedor',
+                  })
+                  .then(() => {})
+              }
+
+              if (params.cardFee) {
+                void cardFeesService
+                  .recordSaleCardFeeSnapshot({
+                    organizationId,
+                    saleId,
+                    feeId: params.cardFee.feeId,
+                    operatorId: params.cardFee.operatorId,
+                    operatorName: params.cardFee.operatorName,
+                    brand: params.cardFee.brand,
+                    modality: params.cardFee.modality,
+                    installments: params.cardFee.installments,
+                    percentageFee: params.cardFee.percentageFee,
+                    fixedFee: params.cardFee.fixedFee,
+                    settlementTerm: params.cardFee.settlementTerm,
+                    settlementDays: params.cardFee.settlementDays,
+                    feePassThroughMode: params.cardFee.feePassThroughMode,
+                    grossAmount: params.cardFee.grossAmount,
+                    chargedAmount: params.cardFee.chargedAmount,
+                    feeAmount: params.cardFee.feeAmount,
+                    netAmount: params.cardFee.netAmount,
+                  })
+                  .catch((snapErr) => {
+                    logger.warn('Falha ao gravar snapshot de taxa de cartão na venda', snapErr)
+                  })
+              }
+
+              crossTabSync.publishDataChanged('sales', organizationId, 'created', saleId)
+              crossTabSync.publishDataChanged('inventory', organizationId, 'updated')
+              crossTabSync.publishDataChanged('cash', organizationId, 'created', saleId)
+              if (resolvedSessionId) {
+                crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', resolvedSessionId)
+              }
+            }
+
+            return {
+              success: true,
+              data: {
+                saleId,
+                saleNumber: effectiveSaleNumber,
+                fiscalInvoice,
+              },
+            }
+          }
+        }
+
+        if (atomicErr) {
+          const msg = atomicErr.message || ''
+          if (msg.includes('INSUFFICIENT_STOCK')) {
+            return {
+              success: false,
+              error: 'Seu estoque foi atualizado em outra operação. Estoque insuficiente para um ou mais produtos selecionados.',
+            }
+          }
+          if (msg.includes('QUOTE_ALREADY_BILLED') || msg.includes('OS_ALREADY_BILLED')) {
+            return {
+              success: false,
+              error: 'Esta operação já foi processada em outra aba ou atendimento.',
+            }
+          }
+          if (msg.includes('SESSION_CLOSED')) {
+            return {
+              success: false,
+              error: 'Não é possível realizar uma venda com o caixa fechado. Por favor, abra o Caixa Geral.',
+            }
+          }
+          // Se a RPC ainda não foi aplicada no ambiente (PGRST202 / 42883), faz fallback controlado
+          if (atomicErr.code !== 'PGRST202' && atomicErr.code !== '42883') {
+            logger.error('Erro na RPC create_sale_atomic', atomicErr)
+            return { success: false, error: 'Não foi possível registrar a venda.' }
+          }
+        }
+      }
+
+      // 1. Fallback legado caso a migração 00157 ainda não esteja aplicada no banco
       const { data: quote, error: quoteError } = await supabase
         .from('quotes')
         .insert({
@@ -1068,6 +1231,13 @@ export const salesService = {
       }).catch((syncErr) => {
         logger.warn('Falha ao sincronizar venda com o Caixa Geral', syncErr)
       })
+
+      crossTabSync.publishDataChanged('sales', organizationId, 'created', saleId)
+      crossTabSync.publishDataChanged('inventory', organizationId, 'updated')
+      crossTabSync.publishDataChanged('cash', organizationId, 'created', saleId)
+      if (resolvedSessionId) {
+        crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', resolvedSessionId)
+      }
 
       return {
         success: true,

@@ -19,6 +19,7 @@ import {
   PLAN_INVALIDATION_EVENT,
   swrCache,
 } from '@shared/lib/swr-cache'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import type { Organization, OrganizationRole, ServiceResult, UUID } from '@shared/types/common'
 
 interface OrganizationContextType {
@@ -100,6 +101,11 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
         } catch {
           // ignore
         }
+        crossTabSync.publish({
+          type: 'ORG_CHANGED',
+          userId: user.id,
+          organizationId: org.id,
+        })
         void loadRole(org.id, user.id)
       }
     },
@@ -226,13 +232,26 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus)
     window.addEventListener('focus', handleVisibilityOrFocus)
 
+    const unsubscribeCrossTab = crossTabSync.subscribe((event) => {
+      if (event.type === 'ORG_CHANGED' && event.userId === user.id) {
+        const matched = organizationsRef.current.find((o) => o.id === event.organizationId)
+        if (matched) {
+          setCurrentOrganizationState(matched)
+          void loadRole(matched.id, user.id)
+        } else {
+          void loadOrganizations({ force: true })
+        }
+      }
+    })
+
     return () => {
       window.removeEventListener(PLAN_INVALIDATION_EVENT, handleInvalidate)
       window.removeEventListener('organization-billing-updated', handleInvalidate)
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
       window.removeEventListener('focus', handleVisibilityOrFocus)
+      unsubscribeCrossTab()
     }
-  }, [user?.id, loadOrganizations])
+  }, [user?.id, loadOrganizations, loadRole])
 
   const handleCreateOrganization = async (
     name: string,

@@ -6,7 +6,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT')
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Idempotency-Key'
   )
 
   if (req.method === 'OPTIONS') {
@@ -72,7 +72,11 @@ export default async function handler(req: any, res: any) {
       })
     }
 
-    const idempotencyKey = crypto.randomUUID()
+    const rawClientKey =
+      (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()) ||
+      (typeof req.headers?.['x-idempotency-key'] === 'string' && req.headers['x-idempotency-key'].trim()) ||
+      ''
+    const idempotencyKey = rawClientKey || crypto.randomUUID()
     const formattedAmount = Number(Number(amount).toFixed(2))
     const nameParts = (payerName || 'Cliente').trim().split(/\s+/)
     const firstName = nameParts[0] || 'Cliente'

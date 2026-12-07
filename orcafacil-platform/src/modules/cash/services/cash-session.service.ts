@@ -1,5 +1,7 @@
 import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
+import { crossTabSync } from '@shared/lib/cross-tab-sync'
+import { runIdempotentOperation } from '@shared/lib/idempotency'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type { PaymentMethod } from '@modules/sales/services/sales.service'
 import {
@@ -145,6 +147,7 @@ export interface RecordMovementParams {
   attachmentName?: string | null
   moveToAccount?: boolean
   deductFromPhysicalCash?: boolean
+  idempotencyKey?: string
 }
 
 export interface CloseSessionParams {
@@ -873,6 +876,8 @@ export const cashSessionService = {
         return { success: false, error: 'Erro ao sincronizar venda com a sessão do caixa.' }
       }
 
+      crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', sessionId)
+
       return { success: true, data: updatedSession }
     } catch (err) {
       logger.error('Exceção ao registrar venda na sessão de caixa', err)
@@ -1020,12 +1025,20 @@ export const cashSessionService = {
     sessionId: string,
     params: RecordMovementParams,
   ): Promise<ServiceResult<CashSession>> {
-    try {
-      const session = await this.getSessionById(organizationId, sessionId)
-      if (!session || session.id !== sessionId || session.status !== 'open') {
-        return { success: false, error: 'Sessão de caixa não encontrada ou já encerrada.' }
-      }
+    return runIdempotentOperation(
+      `cash:movement:${sessionId}:${params.type}`,
+      async (idempotencyKey) =>
+        this._executeRecordMovement(organizationId, sessionId, { ...params, idempotencyKey }),
+      { explicitKey: params.idempotencyKey, preserveKeyOnError: true },
+    )
+  },
 
+  async _executeRecordMovement(
+    organizationId: UUID,
+    sessionId: string,
+    params: RecordMovementParams & { idempotencyKey: string },
+  ): Promise<ServiceResult<CashSession>> {
+    try {
       const movementCents = toCents(params.amount)
       if (movementCents <= 0) {
         return { success: false, error: 'O valor da movimentação deve ser maior que zero.' }
@@ -1037,6 +1050,58 @@ export const cashSessionService = {
           success: false,
           error: 'Informe uma justificativa válida (mínimo de 3 caracteres) para a movimentação.',
         }
+      }
+
+      let finalCategory = params.category || (params.type === 'supply' ? 'Suprimento' : 'Sangria')
+      if (params.moveToAccount && !finalCategory.includes('Conta')) {
+        finalCategory = `${finalCategory} (Mover para Conta)`
+      }
+
+      if (typeof supabase.rpc === 'function') {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc(
+          'record_cash_session_movement_atomic',
+          {
+            p_organization_id: organizationId,
+            p_session_id: sessionId,
+            p_type: params.type,
+            p_amount: Number(toMoneyString(movementCents)),
+            p_reason: cleanReason,
+            p_category: finalCategory,
+            p_reference_id: params.referenceId || null,
+            p_attachment_url: params.attachmentUrl || null,
+            p_attachment_name: params.attachmentName || null,
+            p_deduct_from_physical_cash: params.deductFromPhysicalCash !== false,
+            p_idempotency_key: params.idempotencyKey,
+          },
+        )
+
+        if (!rpcErr && rpcRes) {
+          const parsed = rpcRes as {
+            success?: boolean
+            error?: string
+            session?: CashSessionRow
+          }
+          if (!parsed.success) {
+            return {
+              success: false,
+              error: parsed.error || 'Sessão de caixa não encontrada ou já encerrada.',
+            }
+          }
+          if (parsed.session) {
+            crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', sessionId)
+            return { success: true, data: mapSessionRow(parsed.session) }
+          }
+        }
+
+        if (rpcErr && rpcErr.code !== 'PGRST202' && rpcErr.code !== '42883') {
+          logger.error('Erro na RPC record_cash_session_movement_atomic', rpcErr)
+          return { success: false, error: 'Não foi possível salvar a movimentação do caixa.' }
+        }
+      }
+
+      const session = await this.getSessionById(organizationId, sessionId)
+      if (!session || session.id !== sessionId || session.status !== 'open') {
+        return { success: false, error: 'Sessão de caixa não encontrada ou já encerrada.' }
       }
 
       let newEntriesCents = toCents(session.totalAdditionalEntries)
@@ -1066,9 +1131,9 @@ export const cashSessionService = {
         updatedAt: new Date().toISOString(),
       }
 
-      let finalCategory = params.category || (params.type === 'supply' ? 'Suprimento' : 'Sangria')
-      if (params.moveToAccount && !finalCategory.includes('Conta')) {
-        finalCategory = `${finalCategory} (Mover para Conta)`
+      let fallbackCategory = params.category || (params.type === 'supply' ? 'Suprimento' : 'Sangria')
+      if (params.moveToAccount && !fallbackCategory.includes('Conta')) {
+        fallbackCategory = `${fallbackCategory} (Mover para Conta)`
       }
 
       const movementItem: CashSessionMovement = {
@@ -1077,7 +1142,7 @@ export const cashSessionService = {
         type: params.type,
         amount: toMoneyString(movementCents),
         reason: cleanReason,
-        category: finalCategory,
+        category: fallbackCategory,
         referenceId: params.referenceId || null,
         moveToAccount: Boolean(params.moveToAccount),
         operatorName: params.operatorName || session.operatorName,
@@ -1125,6 +1190,8 @@ export const cashSessionService = {
         logger.error('Erro ao salvar movimentação no Supabase', movementError)
         return { success: false, error: 'Não foi possível salvar a movimentação do caixa.' }
       }
+
+      crossTabSync.publishDataChanged('cash_session', organizationId, 'updated', sessionId)
 
       return { success: true, data: updatedSession }
     } catch (err) {

@@ -27,7 +27,7 @@ import { calculateCompanyLicenseStatus } from '@modules/companies/utils/license.
 import { PixPaymentCheckoutModal } from '@modules/companies/components/PixPaymentCheckoutModal'
 
 export function LoginPage() {
-  const { signIn, signOut } = useAuth()
+  const { user, sessionNotice, clearSessionNotice, signIn, signOut } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -81,6 +81,15 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    clearSessionNotice()
+
+    const cleanEmail = email.trim().toLowerCase()
+    if (user?.email && user.email.trim().toLowerCase() !== cleanEmail) {
+      setError(
+        'Já existe outro usuário autenticado neste navegador. Encerre a sessão atual antes de entrar com outra conta.',
+      )
+      return
+    }
 
     setIsLoading(true)
 
@@ -253,6 +262,53 @@ export function LoginPage() {
                         * Acesso restrito a administradores e desenvolvedores autorizados.
                       </span>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {sessionNotice && !isInactiveLoggedOut && (
+                <div
+                  role="alert"
+                  className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-xs"
+                >
+                  <div className="flex items-start gap-3">
+                    <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <div className="flex-1">
+                      <p className="font-semibold">Sessão encerrada</p>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-800">{sessionNotice}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {user && (
+                <div
+                  role="status"
+                  className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 shadow-xs"
+                >
+                  <p className="font-semibold">Já existe um usuário autenticado neste navegador</p>
+                  <p className="mt-1 text-xs leading-relaxed text-blue-800">
+                    Para trocar de usuário, encerre a sessão atual antes de entrar com outra conta.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => navigate('/dashboard', { replace: true })}
+                    >
+                      Ir para o painel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        clearSessionNotice()
+                        void signOut('manual')
+                      }}
+                    >
+                      Encerrar sessão atual
+                    </Button>
                   </div>
                 </div>
               )}
