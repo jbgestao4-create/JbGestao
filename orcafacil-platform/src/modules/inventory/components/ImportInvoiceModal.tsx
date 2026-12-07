@@ -77,6 +77,11 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     setIsDragging(false)
   }
 
+  const handleClose = () => {
+    handleReset()
+    onClose()
+  }
+
   const prepareInvoiceForReview = async (rawData: ParsedInvoiceData) => {
     const data: ParsedInvoiceData = {
       ...rawData,
@@ -390,7 +395,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
             aria-label="Fechar"
           >
@@ -465,7 +470,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                 </Button>
                 <Button
                   onClick={() => {
-                    onClose()
+                    handleClose()
                     void navigate('/orcafacil/inventory/search')
                   }}
                   className="bg-blue-600 hover:bg-blue-700"
@@ -928,7 +933,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
         {/* Rodapé do Modal */}
         {!importResult && (
           <div className="flex items-center justify-between border-t border-gray-200 bg-gray-50 px-6 py-4">
-            <Button variant="outline" onClick={onClose} disabled={isImporting}>
+            <Button variant="outline" onClick={handleClose} disabled={isImporting}>
               Cancelar
             </Button>
 
