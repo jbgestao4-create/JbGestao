@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
 import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { Card, CardContent } from '@shared/components/ui/Card'
@@ -39,28 +40,31 @@ import {
 import { serviceOrderService } from '../services/service-order.service'
 import { ServiceOrderPrintModal } from '../components/ServiceOrderPrintModal'
 import { SendServiceOrderWhatsAppModal } from '../components/SendServiceOrderWhatsAppModal'
+import { ServiceOrderFlowHelpButton } from '../components/ServiceOrderFlowHelpButton'
 
 const STATUS_TABS: readonly ('all' | ServiceOrderStatus)[] = [
   'all',
   'queue',
   'in_maintenance',
   'pending',
-  'approved',
   'ready',
+  'closed',
 ]
 
 const STATUS_SORT_ORDER: Record<ServiceOrderStatus, number> = {
   queue: 1,
-  in_maintenance: 2,
-  pending: 3,
-  approved: 4,
-  ready: 5,
-  pending_approval: 6,
+  approved: 2,
+  in_maintenance: 3,
+  pending: 4,
+  pending_approval: 5,
+  ready: 6,
   closed: 7,
 }
 
 export function ServiceOrdersListPage() {
+  const { user, profile } = useAuth()
   const { currentOrganization } = useOrganization()
+  const operatorName = profile?.displayName || user?.email?.split('@')[0] || 'Técnico'
   const { canAccessSubFeature } = useModuleAccess()
   const canCreateOrder = canAccessSubFeature('MOD-10_CREATE')
   const [searchParams, setSearchParams] = useSearchParams()
@@ -195,8 +199,19 @@ export function ServiceOrdersListPage() {
 
     const isTransitioningToReady =
       currentOrder && currentOrder.status !== 'ready' && newStatus === 'ready'
+    const nextTechnicianName =
+      newStatus === 'in_maintenance' || newStatus === 'ready'
+        ? currentOrder?.technicianName?.trim() || operatorName
+        : undefined
 
-    const res = await serviceOrderService.updateStatus(currentOrganization.id, orderId, newStatus)
+    const res = await serviceOrderService.updateStatus(
+      currentOrganization.id,
+      orderId,
+      newStatus,
+      undefined,
+      undefined,
+      nextTechnicianName,
+    )
     if (res.success) {
       await loadOrders()
       handleFilterChange(newStatus)
@@ -227,6 +242,7 @@ export function ServiceOrdersListPage() {
       'ready',
       undefined,
       trimmedSolution,
+      orderForSolutionModal.technicianName?.trim() || operatorName,
     )
 
     setIsSavingSolution(false)
@@ -349,11 +365,11 @@ export function ServiceOrdersListPage() {
   const metrics = useMemo(() => {
     return {
       total: orders.length,
-      queue: orders.filter((o) => o.status === 'queue').length,
+      queue: orders.filter((o) => o.status === 'queue' || o.status === 'approved').length,
       inMaintenance: orders.filter((o) => o.status === 'in_maintenance').length,
       pending: orders.filter((o) => o.status === 'pending').length,
-      approved: orders.filter((o) => o.status === 'approved').length,
       ready: orders.filter((o) => o.status === 'ready').length,
+      closed: orders.filter((o) => o.status === 'closed').length,
     }
   }, [orders])
 
@@ -361,7 +377,11 @@ export function ServiceOrdersListPage() {
     const q = searchQuery.trim().toLocaleLowerCase('pt-BR')
     return orders
       .filter((o) => {
-        const matchStatus = filterStatus === 'all' || o.status === filterStatus
+        const matchStatus =
+          filterStatus === 'all' ||
+          (filterStatus === 'queue'
+            ? o.status === 'queue' || o.status === 'approved'
+            : o.status === filterStatus)
         const matchQuery =
           !q ||
           o.orderNumber.toLocaleLowerCase('pt-BR').includes(q) ||
@@ -385,9 +405,12 @@ export function ServiceOrdersListPage() {
       {/* Cabeçalho */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Ordens de Serviço (O.S.)
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+              Ordens de Serviço (O.S.)
+            </h1>
+            <ServiceOrderFlowHelpButton />
+          </div>
           <p className="mt-0.5 text-sm text-gray-500 dark:text-slate-400">
             Controle de equipamentos, fotos e avarias, diagnóstico, peças, serviços e envio para fechamento de venda
           </p>
@@ -499,27 +522,6 @@ export function ServiceOrdersListPage() {
         </Card>
 
         <Card
-          onClick={() => handleFilterChange('approved')}
-          className={`cursor-pointer transition-all hover:shadow-md rounded-xl shadow-xs border-teal-100 dark:border-teal-900/50 bg-gradient-to-br from-teal-50/50 to-white dark:from-teal-950/30 dark:to-slate-900 ${
-            filterStatus === 'approved' ? 'ring-2 ring-teal-500/50' : ''
-          }`}
-        >
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 uppercase">
-                Aprovado
-              </p>
-              <p className="text-lg font-extrabold text-teal-700 dark:text-teal-300 mt-0.5">
-                {metrics.approved} aprovado(s)
-              </p>
-            </div>
-            <div className="rounded-xl bg-teal-100 dark:bg-teal-900/60 p-2 text-teal-700 dark:text-teal-300">
-              <ClipboardCheck className="h-4 w-4" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card
           onClick={() => handleFilterChange('ready')}
           className={`cursor-pointer transition-all hover:shadow-md rounded-xl shadow-xs border-emerald-100 dark:border-emerald-900/50 bg-gradient-to-br from-emerald-50/50 to-white dark:from-emerald-950/30 dark:to-slate-900 ${
             filterStatus === 'ready' ? 'ring-2 ring-emerald-500/50' : ''
@@ -536,6 +538,27 @@ export function ServiceOrdersListPage() {
             </div>
             <div className="rounded-xl bg-emerald-100 dark:bg-emerald-900/60 p-2 text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="h-4 w-4" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card
+          onClick={() => handleFilterChange('closed')}
+          className={`cursor-pointer transition-all hover:shadow-md rounded-xl shadow-xs border-slate-200 dark:border-slate-800 bg-gradient-to-br from-slate-50 to-white dark:from-slate-900 dark:to-slate-950 ${
+            filterStatus === 'closed' ? 'ring-2 ring-slate-500/50' : ''
+          }`}
+        >
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 uppercase">
+                O.S. Encerrada
+              </p>
+              <p className="text-lg font-extrabold text-slate-700 dark:text-slate-300 mt-0.5">
+                {metrics.closed} encerrada(s)
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-200 dark:bg-slate-800 p-2 text-slate-700 dark:text-slate-300">
+              <ClipboardCheck className="h-4 w-4" />
             </div>
           </CardContent>
         </Card>
@@ -604,7 +627,7 @@ export function ServiceOrdersListPage() {
                   <tr>
                     <th className="px-3 py-3">Nº O.S.</th>
                     <th className="px-3 py-3">Cliente</th>
-                    <th className="px-3 py-3">Técnico</th>
+                    <th className="px-3 py-3">Equipe (Atendente / Técnico)</th>
                     <th className="px-3 py-3">Equipamento / Avarias</th>
                     <th className="px-3 py-3">Problema &amp; Solução</th>
                     <th className="px-3 py-3 text-right">Total</th>
@@ -670,16 +693,22 @@ export function ServiceOrdersListPage() {
                         )}
                       </td>
 
-                      {/* Técnico Responsável */}
-                      <td className="px-3 py-3 align-top whitespace-nowrap">
+                      {/* Equipe (Atendente / Técnico) */}
+                      <td className="px-3 py-3 align-top whitespace-nowrap space-y-1.5">
+                        {o.creatorName && (
+                          <div className="text-[11px] text-gray-600 dark:text-slate-300">
+                            <span className="font-semibold text-gray-400 dark:text-slate-500">Atendente: </span>
+                            <span className="font-semibold text-gray-800 dark:text-slate-200">{o.creatorName}</span>
+                          </div>
+                        )}
                         {o.technicianName ? (
                           <div className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 text-xs font-bold text-blue-800 dark:text-blue-300 shadow-2xs">
                             <Wrench className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                             <span>{o.technicianName}</span>
                           </div>
                         ) : (
-                          <span className="text-xs text-gray-400 dark:text-slate-500 italic">
-                            Não informado
+                          <span className="inline-block text-xs text-amber-600 dark:text-amber-400 italic font-medium">
+                            Aguardando técnico
                           </span>
                         )}
                       </td>
@@ -787,60 +816,104 @@ export function ServiceOrdersListPage() {
                             </Link>
                           )}
 
-                          {!o.saleId && o.status !== 'closed' && o.status !== 'pending_approval' && (
-                            <div className="w-40 text-left">
-                              <ListBox
-                                placeholder="Mudar status..."
-                                searchable={false}
-                                value=""
-                                onChange={(val) => {
-                                  if (val) {
-                                    void handleStatusChange(o.id, val as ServiceOrderStatus)
-                                  }
-                                }}
-                                options={
-                                  o.status === 'approved'
-                                    ? [
-                                        {
-                                          value: 'in_maintenance',
-                                          label: `→ ${SERVICE_ORDER_STATUS_LABELS.in_maintenance}`,
-                                        },
-                                        {
-                                          value: 'ready',
-                                          label: `→ ${SERVICE_ORDER_STATUS_LABELS.ready}`,
-                                        },
-                                        {
-                                          value: 'pending',
-                                          label: `→ ${SERVICE_ORDER_STATUS_LABELS.pending}`,
-                                        },
-                                      ]
-                                    : o.status === 'queue'
+                          {/* Botão de Próximo Passo Claro (1 clique) */}
+                          {!o.saleId && (o.status === 'queue' || o.status === 'approved') && (
+                            <button
+                              type="button"
+                              onClick={() => void handleStatusChange(o.id, 'in_maintenance')}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                              title="Iniciar manutenção do equipamento"
+                            >
+                              <Wrench className="w-3.5 h-3.5 shrink-0" />
+                              Iniciar Manutenção
+                            </button>
+                          )}
+
+                          {!o.saleId && o.status === 'in_maintenance' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleStatusChange(o.id, 'ready')}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                              title="Finalizar O.S. e liberar para pagamento na tela de vendas"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              Finalizar O.S.
+                            </button>
+                          )}
+
+                          {!o.saleId && o.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleStatusChange(o.id, 'in_maintenance')}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                              title="Retomar manutenção do equipamento"
+                            >
+                              <Wrench className="w-3.5 h-3.5 shrink-0" />
+                              Voltar p/ Manutenção
+                            </button>
+                          )}
+
+                          {!o.saleId && o.status === 'ready' && (
+                            <Link
+                              to={`/orcafacil/sales/new?serviceOrderId=${o.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+                              title="Ir direto para a tela de venda para receber o pagamento e encerrar a O.S."
+                            >
+                              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                              Finalizar Venda
+                            </Link>
+                          )}
+
+                          {!o.saleId &&
+                            o.status !== 'closed' &&
+                            o.status !== 'pending_approval' &&
+                            o.status !== 'pending' && (
+                              <div className="w-36 text-left">
+                                <ListBox
+                                  placeholder="Mais ações..."
+                                  searchable={false}
+                                  value=""
+                                  onChange={(val) => {
+                                    if (val) {
+                                      void handleStatusChange(o.id, val as ServiceOrderStatus)
+                                    }
+                                  }}
+                                  options={
+                                    o.status === 'approved'
                                       ? [
                                           {
-                                            value: 'in_maintenance',
-                                            label: `→ ${SERVICE_ORDER_STATUS_LABELS.in_maintenance}`,
+                                            value: 'ready',
+                                            label: `→ ${SERVICE_ORDER_STATUS_LABELS.ready}`,
                                           },
                                           {
                                             value: 'pending',
                                             label: `→ ${SERVICE_ORDER_STATUS_LABELS.pending}`,
                                           },
+                                          {
+                                            value: 'closed',
+                                            label: '→ Encerrar sem venda',
+                                          },
                                         ]
-                                      : o.status === 'in_maintenance'
+                                      : o.status === 'queue'
                                         ? [
-                                            {
-                                              value: 'ready',
-                                              label: `→ ${SERVICE_ORDER_STATUS_LABELS.ready}`,
-                                            },
                                             {
                                               value: 'pending',
                                               label: `→ ${SERVICE_ORDER_STATUS_LABELS.pending}`,
                                             },
+                                            {
+                                              value: 'closed',
+                                              label: '→ Encerrar sem venda',
+                                            },
                                           ]
-                                        : o.status === 'pending'
+                                        : o.status === 'in_maintenance'
                                           ? [
                                               {
-                                                value: 'in_maintenance',
-                                                label: '→ Voltar para Manutenção',
+                                                value: 'pending',
+                                                label: `→ ${SERVICE_ORDER_STATUS_LABELS.pending}`,
+                                              },
+                                              {
+                                                value: 'closed',
+                                                label: '→ Encerrar sem venda',
                                               },
                                             ]
                                           : [
@@ -848,11 +921,15 @@ export function ServiceOrdersListPage() {
                                                 value: 'in_maintenance',
                                                 label: '→ Voltar para Manutenção',
                                               },
+                                              {
+                                                value: 'closed',
+                                                label: '→ Encerrar sem venda',
+                                              },
                                             ]
-                                }
-                              />
-                            </div>
-                          )}
+                                  }
+                                />
+                              </div>
+                            )}
 
                           {o.status === 'ready' && (
                             <button
@@ -863,17 +940,6 @@ export function ServiceOrdersListPage() {
                             >
                               <MessageCircle className="w-4 h-4" />
                             </button>
-                          )}
-
-                          {!o.saleId && o.status === 'ready' && (
-                            <Link
-                              to="/orcafacil/quotes?status=approved"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
-                              title="Visualizar orçamento aprovado na tela de orçamentos"
-                            >
-                              <FileText className="w-3.5 h-3.5 shrink-0" />
-                              Visualizar Orçamento
-                            </Link>
                           )}
 
                           <Link

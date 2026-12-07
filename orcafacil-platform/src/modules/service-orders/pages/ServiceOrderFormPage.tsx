@@ -35,6 +35,7 @@ import {
   Plus,
   Save,
   Search,
+  ShoppingCart,
   Trash2,
   User,
   Wrench,
@@ -60,6 +61,7 @@ import {
   type QuoteOsHistoryEntry,
 } from '../domain/quote-os-integration'
 import { serviceOrderService } from '../services/service-order.service'
+import { ServiceOrderFlowHelpButton } from '../components/ServiceOrderFlowHelpButton'
 
 async function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -164,7 +166,8 @@ export function ServiceOrderFormPage() {
   const [pendingReason, setPendingReason] = useState('')
   const [technicalDiagnosis, setTechnicalDiagnosis] = useState('')
   const [solutionApplied, setSolutionApplied] = useState('')
-  const [technicianName, setTechnicianName] = useState(operatorName)
+  const [creatorName, setCreatorName] = useState(operatorName)
+  const [technicianName, setTechnicianName] = useState('')
   const [showPendingModal, setShowPendingModal] = useState(false)
   const [pendingModalInput, setPendingModalInput] = useState('')
   const [pendingModalError, setPendingModalError] = useState<string | null>(null)
@@ -178,11 +181,6 @@ export function ServiceOrderFormPage() {
   const [scheduleNotes, setScheduleNotes] = useState('')
   const FIXED_WARRANTY_TERMS =
     'Garantia legal referente exclusivamente aos serviços executados e peças substituídas descritas nesta Ordem de Serviço.'
-
-  // Mantém o Técnico Responsável sincronizado com o usuário logado no momento
-  useEffect(() => {
-    setTechnicianName(operatorName)
-  }, [operatorName])
 
   // Fecha a lista de sugestões de clientes ao clicar fora
   useEffect(() => {
@@ -347,7 +345,8 @@ export function ServiceOrderFormPage() {
         setPendingReason(d.pendingReason || d.internalNotes || '')
         setTechnicalDiagnosis(d.technicalDiagnosis || '')
         setSolutionApplied(d.solutionApplied || '')
-        setTechnicianName(operatorName)
+        setCreatorName(d.creatorName || '')
+        setTechnicianName(d.technicianName || '')
         setItems(d.items)
         setDiscount(d.discount || '0.00')
         setLinkedQuoteId(d.quoteId || null)
@@ -788,6 +787,7 @@ export function ServiceOrderFormPage() {
 
     if (nextStatus === 'ready' && !effectiveSolutionApplied.trim()) {
       setError('Para finalizar a O.S., é necessário adicionar a solução do problema.')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
 
@@ -801,6 +801,11 @@ export function ServiceOrderFormPage() {
       handleRequestPending(Boolean(options?.overrideStatus === 'pending'))
       return
     }
+
+    const effectiveTechnicianName =
+      nextStatus === 'in_maintenance' || nextStatus === 'ready'
+        ? technicianName.trim() || operatorName
+        : technicianName.trim() || null
 
     setStatus(nextStatus)
     setIsSaving(true)
@@ -826,7 +831,7 @@ export function ServiceOrderFormPage() {
       reportedProblem,
       technicalDiagnosis,
       solutionApplied: effectiveSolutionApplied,
-      technicianName: operatorName,
+      technicianName: effectiveTechnicianName,
       estimatedDeliveryDate: null,
       warrantyDays: 0,
       warrantyTerms: FIXED_WARRANTY_TERMS,
@@ -837,7 +842,7 @@ export function ServiceOrderFormPage() {
       quoteNumber: linkedQuoteNumber || null,
       items,
       createdBy: user?.id || null,
-      creatorName: operatorName,
+      creatorName: creatorName || operatorName,
     }
 
     const res =
@@ -932,6 +937,7 @@ export function ServiceOrderFormPage() {
             >
               {SERVICE_ORDER_STATUS_LABELS[status]}
             </span>
+            <ServiceOrderFlowHelpButton />
 
             {/* Ações de Mudar Status no topo da O.S. */}
             {isEditing && (
@@ -990,11 +996,12 @@ export function ServiceOrderFormPage() {
 
                 {initialStatus === 'ready' && !saleId && !isBlockedByPendingApproval && id && (
                   <Link
-                    to="/orcafacil/quotes?status=approved"
+                    to={`/orcafacil/sales/new?serviceOrderId=${id}`}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-3.5 shadow-xs transition-colors"
+                    title="Ir direto para a tela de venda para receber o pagamento e encerrar a O.S."
                   >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    <span>Visualizar Orçamento</span>
+                    <ShoppingCart className="h-3.5 w-3.5" />
+                    <span>Finalizar Venda</span>
                   </Link>
                 )}
 
@@ -1012,6 +1019,75 @@ export function ServiceOrderFormPage() {
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Guia de Etapas da O.S. */}
+      <div className="rounded-2xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          {[
+            {
+              step: 1,
+              title: 'Abertura (Atendente)',
+              subtitle: 'Cliente, aparelho e defeito',
+              active: status === 'queue' || status === 'approved' || status === 'pending_approval',
+              done:
+                status === 'in_maintenance' ||
+                status === 'pending' ||
+                status === 'ready' ||
+                status === 'closed',
+            },
+            {
+              step: 2,
+              title: 'Manutenção (Técnico)',
+              subtitle: 'Diagnóstico, peças e solução',
+              active: status === 'in_maintenance' || status === 'pending',
+              done: status === 'ready' || status === 'closed',
+            },
+            {
+              step: 3,
+              title: 'O.S. Finalizada',
+              subtitle: 'Pronta para entrega e pagamento',
+              active: status === 'ready' && !saleId,
+              done: status === 'closed' || Boolean(saleId),
+            },
+            {
+              step: 4,
+              title: 'Venda Finalizada',
+              subtitle: 'Pagamento recebido no caixa',
+              active: status === 'closed' || Boolean(saleId),
+              done: false,
+            },
+          ].map((item) => (
+            <div
+              key={item.step}
+              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
+                item.active
+                  ? 'border-blue-400 bg-blue-50/80 dark:border-blue-700 dark:bg-blue-950/40'
+                  : item.done
+                    ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20'
+                    : 'border-gray-100 bg-gray-50/60 dark:border-slate-800 dark:bg-slate-800/40 opacity-75'
+              }`}
+            >
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                  item.active
+                    ? 'bg-blue-600 text-white'
+                    : item.done
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-gray-200 text-gray-600 dark:bg-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {item.done ? '✓' : item.step}
+              </span>
+              <div className="min-w-0">
+                <p className="font-bold text-gray-900 dark:text-white truncate">{item.title}</p>
+                <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate">
+                  {item.subtitle}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -1285,7 +1361,7 @@ export function ServiceOrderFormPage() {
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
               {/* Número da O.S. */}
-              <div className="md:col-span-4">
+              <div className="md:col-span-3">
                 <Input
                   label="Número da O.S."
                   value={orderNumber || 'Gerado automaticamente'}
@@ -1294,18 +1370,28 @@ export function ServiceOrderFormPage() {
                 />
               </div>
 
-              {/* Técnico Responsável (usuário logado no momento) */}
-              <div className="md:col-span-4">
+              {/* Atendente que abriu a O.S. */}
+              <div className="md:col-span-3">
                 <Input
-                  label="Técnico Responsável (Usuário Logado)"
-                  value={technicianName}
+                  label="Atendente (Abertura)"
+                  value={creatorName || operatorName}
+                  disabled
+                  className="bg-gray-100 dark:bg-slate-900 font-semibold text-gray-700 dark:text-slate-200"
+                />
+              </div>
+
+              {/* Técnico da Manutenção */}
+              <div className="md:col-span-3">
+                <Input
+                  label="Técnico (Manutenção)"
+                  value={technicianName || 'Aguardando técnico iniciar'}
                   disabled
                   className="bg-gray-100 dark:bg-slate-900 font-semibold text-gray-700 dark:text-slate-200"
                 />
               </div>
 
               {/* Prioridade da O.S. */}
-              <div className="md:col-span-4">
+              <div className="md:col-span-3">
                 <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1.5">
                   Prioridade da O.S.
                 </label>
@@ -2050,11 +2136,11 @@ export function ServiceOrderFormPage() {
         <div className="flex flex-wrap items-center gap-3">
           {isEditing && initialStatus === 'ready' && !saleId && !isBlockedByPendingApproval && id && (
             <Link
-              to="/orcafacil/quotes?status=approved"
+              to={`/orcafacil/sales/new?serviceOrderId=${id}`}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-sm font-bold shadow-xs transition-colors"
             >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Visualizar Orçamento</span>
+              <ShoppingCart className="h-4 w-4" />
+              <span>Finalizar Venda (Ir para Pagamento)</span>
             </Link>
           )}
 

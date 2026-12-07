@@ -27,6 +27,22 @@ export function normalizeNfeAccessKey(raw: string): string {
 }
 
 /**
+ * Extracts up to 44 NF-e access key digits from pasted or scanned text
+ * (handling formatted keys with spaces/hyphens/dots as well as URLs).
+ */
+export function extractNfeAccessKeyDigits(raw: string): string {
+  const digits = normalizeNfeAccessKey(raw)
+  if (digits.length <= 44) return digits
+
+  const explicitMatch = raw.match(/(?<!\d)\d{44}(?!\d)/)
+  if (explicitMatch) {
+    return explicitMatch[0]
+  }
+
+  return digits.slice(0, 44)
+}
+
+/**
  * Computes the SEFAZ Module 11 check digit for the first 43 digits of an NF-e access key.
  */
 export function computeNfeCheckDigit(key43: string): number {

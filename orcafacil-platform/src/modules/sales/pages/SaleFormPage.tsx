@@ -598,6 +598,20 @@ export function SaleFormPage() {
   const handleFinalizeSale = async () => {
     if (!currentOrganization) return
 
+    if (originServiceOrder) {
+      const osCheck = canSendServiceOrderToSale({
+        osStatus: originServiceOrder.status,
+        saleId: originServiceOrder.saleId,
+        quoteId: originServiceOrder.quoteId,
+        quoteStatus: originQuote?.status ?? null,
+        quoteSaleId: originQuote?.saleId ?? null,
+      })
+      if (!osCheck.allowed) {
+        setError(osCheck.reason || 'Esta Ordem de Serviço não pode ser faturada.')
+        return
+      }
+    }
+
     if (cart.length === 0) {
       setError('Adicione pelo menos um item ao carrinho antes de finalizar.')
       return
@@ -700,7 +714,7 @@ export function SaleFormPage() {
     if (res.success) {
       if (originQuote?.id) {
         // Atualiza status do orçamento de 'approved' para 'completed' (concluído)
-        void quoteService.updateStatus(currentOrganization.id, originQuote.id, 'completed')
+        await quoteService.updateStatus(currentOrganization.id, originQuote.id, 'completed')
       }
       // Carrega os detalhes para o recibo
       const detailRes = await salesService.getSaleById(currentOrganization.id, res.data.saleId)
@@ -725,7 +739,7 @@ export function SaleFormPage() {
       }
       if (originServiceOrder?.id) {
         // Marca a Ordem de Serviço como 'closed' (O.S. Encerrada) vinculada à venda
-        void serviceOrderService.markClosedWithSale(
+        await serviceOrderService.markClosedWithSale(
           currentOrganization.id,
           originServiceOrder.id,
           res.data.saleId,
@@ -822,7 +836,10 @@ export function SaleFormPage() {
               </p>
               <p className="text-xs text-sky-700 dark:text-sky-400">
                 Cliente: {originServiceOrder.customerName || 'Consumidor Final'} • Equipamento:{' '}
-                <strong>{originServiceOrder.equipmentName}</strong> • Peças, serviços e valores preenchidos automaticamente.
+                <strong>{originServiceOrder.equipmentName}</strong>
+                {originServiceOrder.creatorName && ` • Atendente: ${originServiceOrder.creatorName}`}
+                {originServiceOrder.technicianName && ` • Técnico: ${originServiceOrder.technicianName}`}
+                {' '}• Peças, serviços e valores preenchidos automaticamente.
               </p>
             </div>
           </div>

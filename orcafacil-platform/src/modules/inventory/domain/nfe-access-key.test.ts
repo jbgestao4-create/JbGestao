@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeNfeCheckDigit,
+  extractNfeAccessKeyDigits,
   normalizeNfeAccessKey,
   validateNfeAccessKey,
 } from './nfe-access-key'
@@ -58,5 +59,17 @@ describe('nfe-access-key domain', () => {
 
   it('normalizes non-digit characters', () => {
     expect(normalizeNfeAccessKey('3526 1212-3456')).toBe('352612123456')
+  })
+
+  it('extracts all 44 digits from spaced DANFE access keys', () => {
+    const spaced = '5226 1201 0087 1300 4909 5501 2002 6306 6717 8377 8545'
+    expect(extractNfeAccessKeyDigits(spaced)).toBe(
+      '52261201008713004909550120026306671783778545',
+    )
+  })
+
+  it('extracts 44-digit access key embedded in a QR/URL string', () => {
+    const url = `https://nfce.sefaz.go.gov.br/nfe?p=${validKey}|2|1|1|ABC123`
+    expect(extractNfeAccessKeyDigits(url)).toBe(validKey)
   })
 })

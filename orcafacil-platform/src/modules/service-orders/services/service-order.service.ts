@@ -1131,6 +1131,7 @@ export const serviceOrderService = {
     status: ServiceOrderStatus,
     pendingReason?: string | null,
     solutionApplied?: string | null,
+    technicianName?: string | null,
   ): Promise<ServiceResult<void>> {
     try {
       const orderResult = await this.getById(organizationId, id)
@@ -1138,6 +1139,13 @@ export const serviceOrderService = {
         return { success: false, error: orderResult.error }
       }
       const order = orderResult.data
+
+      if (status === 'pending' && !(pendingReason?.trim() || order.pendingReason?.trim())) {
+        return {
+          success: false,
+          error: 'Informe o motivo da pendência para encaminhar a O.S. para Pendente.',
+        }
+      }
 
       // Regra de bloqueio: Não permite finalizar ('ready') ou encerrar O.S. com aprovação comercial pendente
       if (status === 'ready' || status === 'closed') {
@@ -1250,6 +1258,9 @@ export const serviceOrderService = {
       if (effectiveSolution) {
         updatePayload.solution_applied = effectiveSolution
       }
+      if (technicianName?.trim()) {
+        updatePayload.technician_name = technicianName.trim()
+      }
 
       let { error } = await supabase
         .from('service_orders')
@@ -1266,6 +1277,9 @@ export const serviceOrderService = {
         }
         if (effectiveSolution) {
           fallbackPayload.solution_applied = effectiveSolution
+        }
+        if (technicianName?.trim()) {
+          fallbackPayload.technician_name = technicianName.trim()
         }
         const fallback = await supabase
           .from('service_orders')

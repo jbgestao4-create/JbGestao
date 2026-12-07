@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,7 +11,11 @@ import {
 } from 'lucide-react'
 import { Button } from '@shared/components/ui/Button'
 import type { UUID } from '@shared/types/common'
-import { normalizeNfeAccessKey, validateNfeAccessKey } from '../domain/nfe-access-key'
+import {
+  extractNfeAccessKeyDigits,
+  normalizeNfeAccessKey,
+  validateNfeAccessKey,
+} from '../domain/nfe-access-key'
 import {
   fiscalInvoiceService,
   type FiscalConsultMetadata,
@@ -67,6 +71,11 @@ export function NfeBarcodeScannerStep({
   const inputRef = useRef<HTMLInputElement | null>(null)
   const inFlightRef = useRef(false)
   const lastConsultedKeyRef = useRef<string | null>(null)
+  const accessKeyRef = useRef(accessKey)
+
+  useEffect(() => {
+    accessKeyRef.current = accessKey
+  }, [accessKey])
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -153,7 +162,19 @@ export function NfeBarcodeScannerStep({
   }
 
   const handleChange = (rawValue: string) => {
-    const digitsOnly = normalizeNfeAccessKey(rawValue).slice(0, 44)
+    const rawDigits = normalizeNfeAccessKey(rawValue)
+    const isStartingNewScanAfterFullKey =
+      accessKey.length === 44 &&
+      rawDigits.length === 45 &&
+      rawDigits.startsWith(accessKey) &&
+      (lastConsultedKeyRef.current === accessKey ||
+        feedbackMessage !== null ||
+        uiState !== 'awaiting')
+
+    const digitsOnly = isStartingNewScanAfterFullKey
+      ? rawDigits.slice(44)
+      : extractNfeAccessKeyDigits(rawValue)
+
     setAccessKey(digitsOnly)
     setFeedbackMessage(null)
     setPartialMetadata(null)
@@ -171,13 +192,26 @@ export function NfeBarcodeScannerStep({
     }
   }
 
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = event.clipboardData.getData('text')
+    if (!pastedText) return
+
+    const extracted = extractNfeAccessKeyDigits(pastedText)
+    if (extracted.length === 44) {
+      event.preventDefault()
+      handleChange(extracted)
+    }
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter') return
+    if (event.key !== 'Enter' && event.key !== 'Tab') return
+    if (event.key === 'Tab' && accessKey.length < 44) return
+
     event.preventDefault()
     event.stopPropagation()
 
     if (inFlightRef.current) return
-    // Prevent duplicate consultation when the USB scanner sends ENTER right after 44 digits
+    // Prevent duplicate consultation when the USB scanner sends ENTER/TAB right after 44 digits
     if (accessKey.length === 44 && lastConsultedKeyRef.current === accessKey) {
       return
     }
@@ -195,6 +229,42 @@ export function NfeBarcodeScannerStep({
   }
 
   const isBusy = uiState === 'validating' || uiState === 'consulting'
+
+  const handleChangeRef = useRef(handleChange)
+
+  useEffect(() => {
+    handleChangeRef.current = handleChange
+  })
+
+  useEffect(() => {
+    const handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isBusy || inFlightRef.current) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (!/^\d$/.test(event.key)) return
+
+      const active = document.activeElement as HTMLElement | null
+      if (active === inputRef.current) return
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable)
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      inputRef.current?.focus()
+      const base = accessKeyRef.current.length === 44 ? '' : accessKeyRef.current
+      handleChangeRef.current(`${base}${event.key}`)
+    }
+
+    window.addEventListener('keydown', handleWindowKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown)
+    }
+  }, [isBusy])
 
   return (
     <div className="space-y-5">
@@ -245,9 +315,9 @@ export function NfeBarcodeScannerStep({
               onChange={(event) => {
                 handleChange(event.target.value)
               }}
+              onPaste={handlePaste}
               onKeyDown={handleKeyDown}
               disabled={isBusy}
-              maxLength={44}
               placeholder="Aguardando leitura do código de barras..."
               className="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-9 pr-3 font-mono text-sm tracking-wider text-gray-900 placeholder:font-sans placeholder:tracking-normal placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-100"
             />
