@@ -3,7 +3,10 @@ import {
   SYSTEM_DEFAULT_ACCESS_PLANS,
   MIN_SYSTEM_ACCESS_PLANS,
   accessPlanService,
+  formatPlanTrialBadge,
+  getMostPopularPlan,
   getPlanSlug,
+  getPlanTrialDays,
   hasFiscalAccessPlan,
   resolvePlanFromSlugOrId,
 } from './access-plan.service'
@@ -222,6 +225,200 @@ describe('accessPlanService - Estrutura oficial dos 3 planos (Básico, Completo 
 
       const removeRes = await accessPlanService.remove(onlyOne[0].id)
       expect(removeRes.success).toBe(false)
+    })
+
+    it('salva período de teste grátis configurável em dias e permite desativar teste grátis', async () => {
+      let dbPlans = SYSTEM_DEFAULT_ACCESS_PLANS.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        module_codes: p.modules,
+        is_active: p.isActive,
+        is_system: p.isSystem,
+        is_locked: p.isLocked,
+        monthly_price: p.monthlyPrice,
+        has_free_trial: p.hasFreeTrial,
+        free_trial_days: p.freeTrialDays,
+        is_most_popular: p.isMostPopular,
+      }))
+
+      mockRpc.mockImplementation((fnName: string, params?: Record<string, unknown>) => {
+        if (fnName === 'admin_list_access_plans' || fnName === 'public_list_access_plans') {
+          return Promise.resolve({ data: [...dbPlans], error: null })
+        }
+        if (fnName === 'admin_save_access_plan') {
+          const updated = {
+            id: (params?.p_id as string) || '00000000-0000-4000-8000-000000000099',
+            name: params?.p_name as string,
+            description: params?.p_description as string,
+            module_codes: params?.p_module_codes as string[],
+            is_active: params?.p_is_active as boolean,
+            is_system: false,
+            is_locked: false,
+            monthly_price: (params?.p_monthly_price as number) ?? 189.9,
+            has_free_trial: params?.p_has_free_trial as boolean,
+            free_trial_days: params?.p_free_trial_days as number,
+            is_most_popular: params?.p_is_most_popular as boolean,
+          }
+          const idx = dbPlans.findIndex((p) => p.id === updated.id)
+          if (idx >= 0) dbPlans[idx] = updated
+          else dbPlans.push(updated)
+          return Promise.resolve({ data: updated, error: null })
+        }
+        return Promise.resolve({ data: null, error: null })
+      })
+
+      await accessPlanService.list()
+
+      // Desmarca teste grátis no Básico
+      const noTrialRes = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000001',
+        name: 'Básico',
+        description: 'Plano sem teste',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 89.9,
+        hasFreeTrial: false,
+        freeTrialDays: 0,
+        isMostPopular: false,
+      })
+      expect(noTrialRes.success).toBe(true)
+      if (noTrialRes.success) {
+        expect(noTrialRes.data.hasFreeTrial).toBe(false)
+        expect(noTrialRes.data.freeTrialDays).toBe(0)
+        expect(getPlanTrialDays(noTrialRes.data)).toBe(0)
+        expect(formatPlanTrialBadge(noTrialRes.data)).toBe('')
+      }
+
+      // Configura 14 dias grátis no Premium
+      const trial14Res = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000004',
+        name: 'Premium',
+        description: 'Plano com 14 dias',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 279.9,
+        hasFreeTrial: true,
+        freeTrialDays: 14,
+        isMostPopular: false,
+      })
+      expect(trial14Res.success).toBe(true)
+      if (trial14Res.success) {
+        expect(trial14Res.data.hasFreeTrial).toBe(true)
+        expect(trial14Res.data.freeTrialDays).toBe(14)
+        expect(getPlanTrialDays(trial14Res.data)).toBe(14)
+        expect(formatPlanTrialBadge(trial14Res.data)).toBe('14 dias grátis')
+      }
+
+      // Rejeita 0 dias quando teste grátis está marcado
+      const invalidDaysRes = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000004',
+        name: 'Premium',
+        description: 'Inválido',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 279.9,
+        hasFreeTrial: true,
+        freeTrialDays: 0,
+        isMostPopular: false,
+      })
+      expect(invalidDaysRes.success).toBe(false)
+    })
+
+    it('permite SOMENTE UM plano marcado como "Mais escolhido" e bloqueia selecionar outro enquanto houver um marcado', async () => {
+      let dbPlans = SYSTEM_DEFAULT_ACCESS_PLANS.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        module_codes: p.modules,
+        is_active: p.isActive,
+        is_system: p.isSystem,
+        is_locked: p.isLocked,
+        monthly_price: p.monthlyPrice,
+        has_free_trial: p.hasFreeTrial,
+        free_trial_days: p.freeTrialDays,
+        is_most_popular: p.isMostPopular,
+      }))
+
+      mockRpc.mockImplementation((fnName: string, params?: Record<string, unknown>) => {
+        if (fnName === 'admin_list_access_plans' || fnName === 'public_list_access_plans') {
+          return Promise.resolve({ data: [...dbPlans], error: null })
+        }
+        if (fnName === 'admin_save_access_plan') {
+          const updated = {
+            id: (params?.p_id as string) || '00000000-0000-4000-8000-000000000099',
+            name: params?.p_name as string,
+            description: params?.p_description as string,
+            module_codes: params?.p_module_codes as string[],
+            is_active: params?.p_is_active as boolean,
+            is_system: false,
+            is_locked: false,
+            monthly_price: (params?.p_monthly_price as number) ?? 189.9,
+            has_free_trial: params?.p_has_free_trial as boolean,
+            free_trial_days: params?.p_free_trial_days as number,
+            is_most_popular: params?.p_is_most_popular as boolean,
+          }
+          const idx = dbPlans.findIndex((p) => p.id === updated.id)
+          if (idx >= 0) dbPlans[idx] = updated
+          else dbPlans.push(updated)
+          return Promise.resolve({ data: updated, error: null })
+        }
+        return Promise.resolve({ data: null, error: null })
+      })
+
+      const initial = await accessPlanService.list()
+      expect(initial.success).toBe(true)
+      if (initial.success) {
+        expect(getMostPopularPlan(initial.data)?.name).toBe('Completo')
+      }
+
+      // Tenta marcar Premium como mais escolhido enquanto Completo ainda está marcado -> DEVE BLOQUEAR
+      const blockedRes = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000004',
+        name: 'Premium',
+        description: 'Plano Premium',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 279.9,
+        hasFreeTrial: true,
+        freeTrialDays: 30,
+        isMostPopular: true,
+      })
+      expect(blockedRes.success).toBe(false)
+      if (!blockedRes.success) {
+        expect(blockedRes.error).toContain('Completo')
+      }
+
+      // Desmarca Completo primeiro
+      const unmarkRes = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000002',
+        name: 'Completo',
+        description: 'Plano Completo',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 189.9,
+        hasFreeTrial: true,
+        freeTrialDays: 30,
+        isMostPopular: false,
+      })
+      expect(unmarkRes.success).toBe(true)
+
+      // Agora permite marcar Premium como "Mais escolhido"
+      const markPremiumRes = await accessPlanService.save({
+        id: '00000000-0000-4000-8000-000000000004',
+        name: 'Premium',
+        description: 'Plano Premium',
+        modules: ['MOD-01'],
+        isActive: true,
+        monthlyPrice: 279.9,
+        hasFreeTrial: true,
+        freeTrialDays: 30,
+        isMostPopular: true,
+      })
+      expect(markPremiumRes.success).toBe(true)
+
+      const updatedPublic = await accessPlanService.listPublic()
+      expect(getMostPopularPlan(updatedPublic)?.id).toBe('00000000-0000-4000-8000-000000000004')
     })
   })
 })

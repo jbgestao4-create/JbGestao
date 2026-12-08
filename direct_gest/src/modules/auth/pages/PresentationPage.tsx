@@ -36,7 +36,11 @@ import { Footer } from '@shared/components/Footer'
 import { ALL_PLATFORM_DASHBOARD_MODULES } from '@modules/companies/services/company-management.service'
 import {
   accessPlanService,
+  formatPlanTrialBadge,
+  formatPlanTrialDuration,
+  getMostPopularPlan,
   getPlanSlug,
+  getPlanTrialDays,
   type AccessPlan,
 } from '@modules/companies/services/access-plan.service'
 import { BrandLogo } from '@shared/components/BrandLogo'
@@ -268,7 +272,7 @@ export function PresentationPage() {
 
     if (location.pathname === '/register' || signupParam === '1') {
       const recommended =
-        plans.find((p) => p.isActive && !p.isLocked && p.name.toLowerCase().includes('completo')) ||
+        getMostPopularPlan(plans) ||
         plans.find((p) => p.isActive && !p.isLocked) ||
         null
       setSelectedPlanForSignup(recommended)
@@ -303,6 +307,19 @@ export function PresentationPage() {
     }
   }
 
+  const availablePlansForSummary = plans.filter((p) => p.isActive && !p.isLocked)
+  const trialDaysValues = availablePlansForSummary
+    .map((p) => getPlanTrialDays(p))
+    .filter((days) => days > 0)
+  const anyPlanHasFreeTrial = trialDaysValues.length > 0
+  const allPlansHaveFreeTrial =
+    availablePlansForSummary.length > 0 &&
+    trialDaysValues.length === availablePlansForSummary.length
+  const uniqueTrialDays = Array.from(new Set(trialDaysValues))
+  const commonTrialDays =
+    allPlansHaveFreeTrial && uniqueTrialDays.length === 1 ? uniqueTrialDays[0] : null
+  const maxTrialDays = anyPlanHasFreeTrial ? Math.max(...trialDaysValues) : 0
+
   const faqItems = [
     {
       question: 'O sistema Direct Gest funciona 100% online na nuvem?',
@@ -320,9 +337,14 @@ export function PresentationPage() {
         'Cada venda no PDV ou pedido dá baixa automática no saldo dos produtos. Você também pode importar XML de NF-e para dar entrada no estoque, definir estoque mínimo, acompanhar validade dos produtos e controlar margens de lucro.',
     },
     {
-      question: 'Como funciona o teste grátis de 1 mês e os planos mensais para empresas?',
-      answer:
-        'Ao cadastrar sua empresa, você ganha 30 dias corridos de teste grátis nos módulos do plano escolhido sem cobrança no primeiro mês. Após o período gratuito, a assinatura mensal pode ser paga via PIX ou Boleto diretamente no sistema.',
+      question: anyPlanHasFreeTrial
+        ? 'Como funciona o período de teste grátis e os planos mensais para empresas?'
+        : 'Como funcionam os planos mensais e a contratação para empresas?',
+      answer: commonTrialDays
+        ? `Ao cadastrar sua empresa, você ganha ${formatPlanTrialDuration(commonTrialDays)} corridos de teste grátis nos módulos do plano escolhido sem cobrança inicial. Após o período gratuito, a assinatura mensal pode ser paga via PIX ou Boleto diretamente no sistema.`
+        : anyPlanHasFreeTrial
+          ? 'Os planos elegíveis oferecem o período de teste grátis indicado diretamente em cada card (sem cobrança durante os dias gratuitos). Após o período de avaliação ou nos planos sem teste grátis, a assinatura mensal pode ser paga via PIX ou Boleto diretamente no sistema.'
+          : 'Você escolhe o plano ideal para sua empresa sem taxa de implantação e sem contrato de fidelidade. A assinatura mensal pode ser paga via PIX ou Boleto diretamente no sistema.',
     },
     {
       question: 'Posso controlar as permissões de acesso de cada funcionário?',
@@ -490,7 +512,11 @@ export function PresentationPage() {
               <div className="mt-7 flex flex-wrap items-center justify-center lg:justify-start gap-x-6 gap-y-2.5 text-xs font-semibold text-[#334155]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-[#F5820D]" />
-                  30 dias grátis no 1º mês
+                  {commonTrialDays
+                    ? `${formatPlanTrialDuration(commonTrialDays)} grátis para testar`
+                    : anyPlanHasFreeTrial
+                      ? `Planos com até ${formatPlanTrialDuration(maxTrialDays)} grátis`
+                      : 'Ativação imediata na nuvem'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white text-[10px] font-black">
@@ -970,10 +996,14 @@ export function PresentationPage() {
               Regras Claras de Avaliação & Assinatura
             </span>
             <h2 className="mt-4 text-3xl sm:text-4xl font-extrabold tracking-tight">
-              1º Mês Grátis para testar. Transparência total no próximo mês.
+              {commonTrialDays
+                ? `${formatPlanTrialDuration(commonTrialDays)} grátis para testar. Transparência total na assinatura.`
+                : anyPlanHasFreeTrial
+                  ? 'Período de teste grátis nos planos elegíveis. Transparência total na assinatura.'
+                  : 'Escolha seu plano e comece hoje mesmo. Transparência total na assinatura.'}
             </h2>
             <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
-              Entenda exatamente como funciona sua jornada desde o cadastro gratuito até a renovação
+              Entenda exatamente como funciona sua jornada desde o cadastro até a renovação
               mensal e as regras de controle de acesso regidas pelos nossos Termos de Uso.
             </p>
           </div>
@@ -986,20 +1016,51 @@ export function PresentationPage() {
                   <CheckCircle2 className="h-6 w-6" />
                 </span>
                 <span className="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-extrabold text-emerald-300">
-                  Mês 1 • R$ 0,00
+                  {commonTrialDays
+                    ? `${formatPlanTrialDuration(commonTrialDays)} • R$ 0,00`
+                    : anyPlanHasFreeTrial
+                      ? `Até ${formatPlanTrialDuration(maxTrialDays)} • R$ 0,00`
+                      : 'Ativação Imediata'}
                 </span>
               </div>
               <h3 className="text-lg font-bold text-white">
-                1. Escolha seu Plano com 1 Mês de Teste Grátis
+                {commonTrialDays
+                  ? `1. Escolha seu Plano com ${formatPlanTrialDuration(commonTrialDays)} de Teste Grátis`
+                  : anyPlanHasFreeTrial
+                    ? '1. Escolha seu Plano com Teste Grátis (quando disponível)'
+                    : '1. Escolha seu Plano e Libere seu Acesso'}
               </h3>
               <p className="mt-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Ao selecionar o plano desejado e aprovar as Políticas de Privacidade e os Termos de
-                Uso no cadastro, sua empresa recebe <strong>30 dias de acesso gratuito</strong> a
-                todos os módulos daquele plano.
+                {commonTrialDays ? (
+                  <>
+                    Ao selecionar o plano desejado e aprovar as Políticas de Privacidade e os Termos
+                    de Uso no cadastro, sua empresa recebe{' '}
+                    <strong>{formatPlanTrialDuration(commonTrialDays)} de acesso gratuito</strong> a
+                    todos os módulos daquele plano.
+                  </>
+                ) : anyPlanHasFreeTrial ? (
+                  <>
+                    Ao selecionar um plano com período teste grátis e aprovar os Termos de Uso no
+                    cadastro, sua empresa recebe os <strong>dias gratuitos exibidos no plano</strong>{' '}
+                    com acesso completo aos módulos inclusos.
+                  </>
+                ) : (
+                  <>
+                    Ao selecionar o plano desejado e aprovar as Políticas de Privacidade e os Termos
+                    de Uso no cadastro, sua empresa recebe acesso completo a todos os módulos
+                    inclusos no plano escolhido.
+                  </>
+                )}
               </p>
               <div className="mt-4 pt-4 border-t border-white/10 flex items-center gap-2 text-xs text-emerald-300 font-semibold">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>Isenção total de mensalidade nos primeiros 30 dias</span>
+                <span>
+                  {commonTrialDays
+                    ? `Isenção total de mensalidade nos primeiros ${formatPlanTrialDuration(commonTrialDays)}`
+                    : anyPlanHasFreeTrial
+                      ? 'Período de teste exibido com transparência em cada plano'
+                      : 'Sem taxa de implantação e sem contrato de fidelidade'}
+                </span>
               </div>
             </div>
 
@@ -1010,15 +1071,18 @@ export function PresentationPage() {
                   <CreditCard className="h-6 w-6" />
                 </span>
                 <span className="rounded-full bg-blue-500/20 px-3 py-1 text-xs font-extrabold text-blue-300">
-                  A partir do 2º Mês
+                  {anyPlanHasFreeTrial ? 'Após o Período Grátis' : 'Mensalidade Transparente'}
                 </span>
               </div>
               <h3 className="text-lg font-bold text-white">
-                2. No Próximo Mês, Pague para Continuar Utilizando
+                {anyPlanHasFreeTrial
+                  ? '2. Após o Teste, Pague para Continuar Utilizando'
+                  : '2. Pague Mensalmente via PIX ou Boleto'}
               </h3>
               <p className="mt-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Após o período gratuito de 1 mês, vence a primeira mensalidade do plano escolhido.
-                Para continuar utilizando a plataforma normalmente, basta quitar a fatura mensal via{' '}
+                {anyPlanHasFreeTrial
+                  ? 'Encerrado o período gratuito do plano escolhido (ou na contratação de planos sem teste grátis), basta quitar a fatura mensal via '
+                  : 'Para manter sua plataforma ativa todos os meses, basta quitar a fatura mensal via '}
                 <strong>PIX ou Boleto Bancário</strong> diretamente pelo painel.
               </p>
               <div className="mt-4 pt-4 border-t border-white/10 flex items-center gap-2 text-xs text-blue-300 font-semibold">
@@ -1044,9 +1108,26 @@ export function PresentationPage() {
               Escolha o plano ideal para o momento da sua empresa
             </h2>
             <p className="mt-3 text-sm sm:text-base text-slate-600">
-              Todos os planos disponíveis contam com a opção de{' '}
-              <strong className="text-emerald-700">1 mês de teste grátis (R$ 0,00 no 1º mês)</strong>
-              . Você só começa a pagar no próximo mês se decidir continuar utilizando.
+              {commonTrialDays ? (
+                <>
+                  Todos os planos disponíveis contam com{' '}
+                  <strong className="text-emerald-700">
+                    {formatPlanTrialDuration(commonTrialDays)} de teste grátis (R$ 0,00 no período de teste)
+                  </strong>
+                  . Você só começa a pagar após o período gratuito se decidir continuar utilizando.
+                </>
+              ) : anyPlanHasFreeTrial ? (
+                <>
+                  Confira abaixo os planos disponíveis, os módulos inclusos e o{' '}
+                  <strong className="text-emerald-700">período de teste grátis</strong> configurado
+                  em cada opção.
+                </>
+              ) : (
+                <>
+                  Escolha o plano ideal para sua empresa, sem taxa de implantação e sem contrato de
+                  fidelidade.
+                </>
+              )}
             </p>
           </div>
 
@@ -1065,15 +1146,10 @@ export function PresentationPage() {
             } gap-4 lg:gap-5 items-stretch`}
           >
             {plans.map((plan, index) => {
-              const firstPopularId =
-                plans.find(
-                  (p) =>
-                    p.isActive &&
-                    !p.isLocked &&
-                    p.name.toLowerCase().includes('completo'),
-                )?.id ?? null
-              const isPopular = firstPopularId !== null && plan.id === firstPopularId
               const isAvailable = plan.isActive && !plan.isLocked
+              const isPopular = isAvailable && plan.isMostPopular === true
+              const trialDays = getPlanTrialDays(plan)
+              const hasFreeTrial = trialDays > 0
               const price = plan.monthlyPrice ?? 189.9
               const codeSet = new Set(plan.modules)
               const includedModulesList = ALL_PLATFORM_DASHBOARD_MODULES.filter(
@@ -1105,18 +1181,25 @@ export function PresentationPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                          isAvailable
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          !isAvailable
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : hasFreeTrial
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}
                       >
-                        {isAvailable ? (
+                        {!isAvailable ? (
+                          'Em Desenvolvimento'
+                        ) : hasFreeTrial ? (
                           <>
                             <Clock className="h-3 w-3" />
-                            1º Mês Grátis
+                            {formatPlanTrialBadge(plan)}
                           </>
                         ) : (
-                          'Em Desenvolvimento'
+                          <>
+                            <Zap className="h-3 w-3 text-[#F5820D]" />
+                            Assinatura Mensal
+                          </>
                         )}
                       </span>
 
@@ -1132,21 +1215,42 @@ export function PresentationPage() {
                       {plan.description}
                     </p>
 
-                    {/* Bloco de Preço: 1º Mês Grátis + Valor do Próximo Mês */}
+                    {/* Bloco de Preço: com período teste grátis ou assinatura direta */}
                     <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-black text-emerald-600">R$ 0,00</span>
-                        <span className="text-xs font-bold text-emerald-700">no 1º mês</span>
-                      </div>
-                      <div className="mt-1.5 pt-1.5 border-t border-slate-200/70 flex items-baseline justify-between text-xs">
-                        <span className="text-slate-500 font-medium">Próximo mês:</span>
-                        <div>
-                          <span className="text-base font-extrabold text-slate-900">
-                            {formatCurrency(price.toFixed(2))}
-                          </span>
-                          <span className="text-[11px] text-slate-500">/mês</span>
-                        </div>
-                      </div>
+                      {hasFreeTrial ? (
+                        <>
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-2xl font-black text-emerald-600">R$ 0,00</span>
+                            <span className="text-xs font-bold text-emerald-700">
+                              por {formatPlanTrialDuration(trialDays)}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 pt-1.5 border-t border-slate-200/70 flex items-baseline justify-between text-xs">
+                            <span className="text-slate-500 font-medium">Após o teste:</span>
+                            <div>
+                              <span className="text-base font-extrabold text-slate-900">
+                                {formatCurrency(price.toFixed(2))}
+                              </span>
+                              <span className="text-[11px] text-slate-500">/mês</span>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-2xl font-black text-slate-900">
+                              {formatCurrency(price.toFixed(2))}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500">/mês</span>
+                          </div>
+                          <div className="mt-1.5 pt-1.5 border-t border-slate-200/70 flex items-center justify-between text-xs">
+                            <span className="text-slate-500 font-medium">Cobrança mensal</span>
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              Sem teste grátis
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {/* Módulos Liberados neste Plano - Gatilho e Popover flutuante ao passar o mouse */}
@@ -1315,7 +1419,9 @@ export function PresentationPage() {
                       </a>
                     )}
                     <p className="text-[10px] text-center text-slate-400">
-                      Sem cobrança no 1º mês • Ativação rápida via WhatsApp
+                      {hasFreeTrial
+                        ? `Sem cobrança por ${formatPlanTrialDuration(trialDays)} • Ativação rápida via WhatsApp`
+                        : 'Sem taxa de implantação • Ativação rápida via WhatsApp'}
                     </p>
                   </div>
                 </div>
@@ -1356,14 +1462,25 @@ export function PresentationPage() {
                       <th className="py-4 px-5 font-bold min-w-[220px]">
                         Módulo / Funcionalidade do Sistema
                       </th>
-                      {plans.map((p) => (
-                        <th key={p.id} className="py-4 px-4 text-center font-bold min-w-[150px]">
-                          <span className="block text-slate-900">{p.name}</span>
-                          <span className="mt-0.5 inline-block text-[10px] font-semibold text-emerald-700">
-                            1º Mês Grátis • {formatCurrency((p.monthlyPrice ?? 189.9).toFixed(2))}
-                          </span>
-                        </th>
-                      ))}
+                      {plans.map((p) => {
+                        const pTrialDays = getPlanTrialDays(p)
+                        return (
+                          <th key={p.id} className="py-4 px-4 text-center font-bold min-w-[150px]">
+                            <span className="block text-slate-900">
+                              {p.isMostPopular ? `★ ${p.name}` : p.name}
+                            </span>
+                            <span
+                              className={`mt-0.5 inline-block text-[10px] font-semibold ${
+                                pTrialDays > 0 ? 'text-emerald-700' : 'text-slate-600'
+                              }`}
+                            >
+                              {pTrialDays > 0
+                                ? `${formatPlanTrialBadge(p)} • ${formatCurrency((p.monthlyPrice ?? 189.9).toFixed(2))}`
+                                : `${formatCurrency((p.monthlyPrice ?? 189.9).toFixed(2))}/mês`}
+                            </span>
+                          </th>
+                        )
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1609,7 +1726,7 @@ export function PresentationPage() {
               onClick={() => handleChoosePlan()}
               className="hover:text-white transition-colors cursor-pointer"
             >
-              Planos & Teste Grátis
+              {anyPlanHasFreeTrial ? 'Planos & Teste Grátis' : 'Ver Planos'}
             </button>
             <a
               href="https://wa.me/5531986848490"
@@ -1835,9 +1952,17 @@ export function PresentationPage() {
                     <strong>o Plano {unavailablePurchasePlan.name}</strong>
                   ) : (
                     'seu plano'
-                  )}{' '}
-                  e liberar o seu acesso com <strong>1 mês grátis</strong>, entre em contato com a
-                  nossa equipe pelo <strong>WhatsApp de Vendas</strong>.
+                  )}
+                  {getPlanTrialDays(unavailablePurchasePlan) > 0 ? (
+                    <>
+                      {' '}
+                      e liberar o seu acesso com{' '}
+                      <strong>{formatPlanTrialBadge(unavailablePurchasePlan)}</strong>
+                    </>
+                  ) : (
+                    ' e liberar o seu acesso'
+                  )}
+                  , entre em contato com a nossa equipe pelo <strong>WhatsApp de Vendas</strong>.
                 </p>
               </div>
 

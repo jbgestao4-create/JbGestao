@@ -37,7 +37,11 @@ import {
 import {
   accessPlanService,
   SYSTEM_DEFAULT_ACCESS_PLANS,
+  formatPlanTrialBadge,
+  formatPlanTrialDuration,
+  getMostPopularPlan,
   getPlanSlug,
+  getPlanTrialDays,
   resolvePlanFromSlugOrId,
   type AccessPlan,
 } from '@modules/companies/services/access-plan.service'
@@ -156,14 +160,9 @@ export function RegisterCompanyPublicPage() {
       }
 
       if (!targetPlan) {
-        // Plano padrão: Completo ou primeiro plano ativo disponível
+        // Plano padrão: plano marcado como "Mais escolhido" ou primeiro plano ativo disponível
         targetPlan =
-          validPlans.find(
-            (p) =>
-              p.isActive &&
-              !p.isLocked &&
-              p.name.toLowerCase().includes('completo'),
-          ) ||
+          getMostPopularPlan(validPlans) ||
           validPlans.find((p) => p.isActive && !p.isLocked) ||
           validPlans[0] ||
           null
@@ -364,10 +363,15 @@ export function RegisterCompanyPublicPage() {
 
     setIsLoading(true)
 
-    const billingPreferenceNote = `Melhor data de pagamento da fatura (se continuar após o teste): Dia ${String(preferredBillingDay).padStart(2, '0')}`
+    const selectedTrialDays = getPlanTrialDays(selectedPlan)
+    const selectedHasTrial = selectedTrialDays > 0
+
+    const billingPreferenceNote = selectedHasTrial
+      ? `Melhor data de pagamento da fatura (se continuar após o teste de ${formatPlanTrialDuration(selectedTrialDays)}): Dia ${String(preferredBillingDay).padStart(2, '0')}`
+      : `Melhor data de pagamento da fatura mensal: Dia ${String(preferredBillingDay).padStart(2, '0')}`
     const combinedNotes = [notes.trim(), billingPreferenceNote].filter(Boolean).join('\n')
 
-    // 1. Cadastra a empresa e o usuário administrador com 30 dias de trial via endpoint público
+    // 1. Cadastra a empresa e o usuário administrador respeitando o período de teste configurado no plano
     const res = await companyManagementService.publicRegisterCompanyWithAdmin({
       name: name.trim(),
       slug: slug.trim().toLowerCase(),
@@ -383,6 +387,7 @@ export function RegisterCompanyPublicPage() {
       adminPassword: adminPassword.trim(),
       modules: selectedPlan.modules,
       planId: selectedPlan.id,
+      trialDays: selectedTrialDays,
     })
 
     if (!res.success) {
@@ -432,7 +437,9 @@ export function RegisterCompanyPublicPage() {
       try {
         const planTerm = await planTermsService.getTermForPlan(selectedPlan.id)
         const trialEndDate = new Date()
-        trialEndDate.setDate(trialEndDate.getDate() + 30)
+        if (selectedHasTrial) {
+          trialEndDate.setDate(trialEndDate.getDate() + selectedTrialDays)
+        }
         await contractService.saveContract({
           companyId: res.data.organizationId,
           contractNumber: contractService.generateContractNumber(),
@@ -449,9 +456,9 @@ export function RegisterCompanyPublicPage() {
           paymentMethod: 'PIX / Boleto Bancário',
           startDate: new Date().toISOString().split('T')[0],
           durationMonths: 12,
-          hasTrialPeriod: true,
-          trialDurationMonths: 1,
-          trialEndsAt: trialEndDate.toISOString().split('T')[0],
+          hasTrialPeriod: selectedHasTrial,
+          trialDurationMonths: selectedHasTrial ? Math.max(1, Math.round(selectedTrialDays / 30)) : 0,
+          trialEndsAt: selectedHasTrial ? trialEndDate.toISOString().split('T')[0] : null,
           isSigned: false,
           status: 'active',
           customTerms: planTerm.content,
@@ -483,6 +490,8 @@ export function RegisterCompanyPublicPage() {
   const includedModulesList = ALL_PLATFORM_DASHBOARD_MODULES.filter(
     (m) => planModuleCodeSet.has(m.code) || m.subFeatures.some((s) => planModuleCodeSet.has(s.code)),
   )
+  const selectedPlanTrialDays = getPlanTrialDays(selectedPlan)
+  const selectedPlanHasTrial = selectedPlanTrialDays > 0
 
   return (
     <main className="relative min-h-screen w-full flex flex-col justify-between items-center bg-gradient-to-br from-[#0B132B] via-[#0F294A] to-[#1E293B] text-slate-100 px-4 py-8 sm:px-6 lg:px-8 overflow-x-hidden selection:bg-blue-600 selection:text-white">
@@ -522,26 +531,45 @@ export function RegisterCompanyPublicPage() {
               Cadastrar Nova Empresa
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-slate-300 max-w-md">
-              DIRECT GEST — SISTEMA DE GESTÃO • Comece agora seu período de 30 dias de teste grátis com liberação imediata
+              {selectedPlanHasTrial
+                ? `DIRECT GEST — SISTEMA DE GESTÃO • Comece agora seu período de ${formatPlanTrialDuration(selectedPlanTrialDays)} de teste grátis com liberação imediata`
+                : 'DIRECT GEST — SISTEMA DE GESTÃO • Cadastre sua empresa e ative seu plano com liberação imediata'}
             </p>
           </header>
 
           {/* Card Principal de Cadastro */}
           <div className="rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-9 shadow-2xl shadow-black/40 text-slate-900">
-            {/* Banner de 30 dias grátis */}
-            <div className="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-xs">
-                <Clock className="h-5 w-5" />
+            {/* Banner dinâmico de período de teste */}
+            {selectedPlanHasTrial ? (
+              <div className="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-xs">
+                  <Clock className="h-5 w-5" />
+                </div>
+                <div className="flex-1 text-xs">
+                  <p className="font-extrabold text-emerald-900">
+                    Período de testes de {formatPlanTrialDuration(selectedPlanTrialDays)} grátis ativado automaticamente
+                  </p>
+                  <p className="mt-0.5 text-emerald-800 leading-relaxed">
+                    Sua empresa terá acesso integral às ferramentas do plano contratado durante{' '}
+                    {formatPlanTrialDuration(selectedPlanTrialDays)} sem cobrança inicial.
+                  </p>
+                </div>
               </div>
-              <div className="flex-1 text-xs">
-                <p className="font-extrabold text-emerald-900">
-                  Período de testes de 30 dias grátis ativado automaticamente
-                </p>
-                <p className="mt-0.5 text-emerald-800 leading-relaxed">
-                  Sua empresa terá acesso integral às ferramentas do plano contratado durante 30 dias sem cobrança inicial.
-                </p>
+            ) : (
+              <div className="mb-6 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-blue-950">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                  <Zap className="h-5 w-5" />
+                </div>
+                <div className="flex-1 text-xs">
+                  <p className="font-extrabold text-blue-900">
+                    Contratação direta do plano selecionado
+                  </p>
+                  <p className="mt-0.5 text-blue-800 leading-relaxed">
+                    Este plano não possui período de teste grátis. A assinatura mensal será ativada conforme o valor do plano escolhido.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {error && (
               <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
@@ -882,29 +910,57 @@ export function RegisterCompanyPublicPage() {
                   <div className="rounded-2xl border-2 border-blue-500/80 bg-gradient-to-br from-blue-50/50 via-white to-slate-50/50 p-5 shadow-xs space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-blue-100 pb-3">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-base font-extrabold text-slate-900">
                             {selectedPlan.name}
                           </h4>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-300">
-                            <Clock className="h-3 w-3" />
-                            30 Dias Grátis
-                          </span>
+                          {selectedPlan.isMostPopular && (
+                            <span className="inline-flex items-center rounded-full bg-[#F5820D] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                              ★ Mais Escolhido
+                            </span>
+                          )}
+                          {selectedPlanHasTrial ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-300">
+                              <Clock className="h-3 w-3" />
+                              {formatPlanTrialBadge(selectedPlan)}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200">
+                              Sem teste grátis
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs text-slate-600">{selectedPlan.description}</p>
                       </div>
 
                       <div className="text-left sm:text-right">
-                        <div className="text-xl font-black text-emerald-600">
-                          R$ 0,00 <span className="text-xs font-bold text-emerald-700">no 1º mês</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          A partir do 2º mês:{' '}
-                          <span className="font-bold text-slate-800">
-                            {formatCurrency((selectedPlan.monthlyPrice ?? 189.9).toFixed(2))}
-                          </span>
-                          /mês
-                        </div>
+                        {selectedPlanHasTrial ? (
+                          <>
+                            <div className="text-xl font-black text-emerald-600">
+                              R$ 0,00{' '}
+                              <span className="text-xs font-bold text-emerald-700">
+                                por {formatPlanTrialDuration(selectedPlanTrialDays)}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Após o teste:{' '}
+                              <span className="font-bold text-slate-800">
+                                {formatCurrency((selectedPlan.monthlyPrice ?? 189.9).toFixed(2))}
+                              </span>
+                              /mês
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xl font-black text-slate-900">
+                              {formatCurrency((selectedPlan.monthlyPrice ?? 189.9).toFixed(2))}
+                              <span className="text-xs font-semibold text-slate-500">/mês</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Assinatura mensal (sem teste grátis)
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -963,7 +1019,9 @@ export function RegisterCompanyPublicPage() {
                 >
                   <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
                   <span>
-                    Caso queira continuar com nosso sistema, qual a melhor data de pagamento da fatura?
+                    {selectedPlanHasTrial
+                      ? 'Caso queira continuar com nosso sistema, qual a melhor data de pagamento da fatura?'
+                      : 'Qual a melhor data de vencimento para a fatura mensal da sua assinatura?'}
                   </span>
                 </label>
                 <select
@@ -979,7 +1037,9 @@ export function RegisterCompanyPublicPage() {
                   ))}
                 </select>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Você terá 30 dias gratuitos para testar sem compromisso. Esta data será utilizada apenas se decidir continuar após o período de teste.
+                  {selectedPlanHasTrial
+                    ? `Você terá ${formatPlanTrialDuration(selectedPlanTrialDays)} gratuitos para testar sem compromisso. Esta data será utilizada apenas se decidir continuar após o período de teste.`
+                    : 'Esta data será utilizada para o vencimento das faturas mensais da sua assinatura.'}
                 </p>
               </div>
 
@@ -1039,7 +1099,11 @@ export function RegisterCompanyPublicPage() {
                   ) : (
                     <>
                       <Zap className="h-4 w-4" />
-                      <span>Finalizar Cadastro e Iniciar Teste de 30 Dias</span>
+                      <span>
+                        {selectedPlanHasTrial
+                          ? `Finalizar Cadastro e Iniciar Teste de ${formatPlanTrialDuration(selectedPlanTrialDays)}`
+                          : 'Finalizar Cadastro e Ativar Plano'}
+                      </span>
                     </>
                   )}
                 </Button>

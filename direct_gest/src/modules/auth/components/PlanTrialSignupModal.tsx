@@ -26,7 +26,13 @@ import {
   companyManagementService,
 } from '@modules/companies/services/company-management.service'
 import { contractService } from '@modules/companies/services/contract.service'
-import type { AccessPlan } from '@modules/companies/services/access-plan.service'
+import {
+  formatPlanTrialBadge,
+  formatPlanTrialDuration,
+  getMostPopularPlan,
+  getPlanTrialDays,
+  type AccessPlan,
+} from '@modules/companies/services/access-plan.service'
 import { termsAcceptanceService } from '@shared/services/terms-acceptance.service'
 import { planTermsService, type PlanTermConfig } from '@shared/services/plan-terms.service'
 import { legalComplianceService } from '@modules/legal/services/legal-compliance.service'
@@ -91,14 +97,17 @@ export function PlanTrialSignupModal({
       return selectedPlan
     }
     return (
-      activePlans.find((p) => p.name.toLowerCase().includes('completo')) ||
+      getMostPopularPlan(activePlans) ||
       activePlans[0] ||
       selectedPlan
     )
   }, [selectedPlan, activePlans])
 
+  const currentPlanTrialDays = getPlanTrialDays(currentPlan)
+  const currentPlanSupportsTrial = currentPlanTrialDays > 0
+
   // Estado do formulário
-  const [useFreeTrial, setUseFreeTrial] = useState(true)
+  const [useFreeTrial, setUseFreeTrial] = useState(currentPlanSupportsTrial)
   const [companyName, setCompanyName] = useState('')
   const [documentNumber, setDocumentNumber] = useState('')
   const [documentError, setDocumentError] = useState('')
@@ -139,6 +148,7 @@ export function PlanTrialSignupModal({
     planName: string
     monthlyPrice: number
     hasTrial: boolean
+    trialDays: number
     trialEndsAtFormatted: string
     nextBillingDateFormatted: string
     contractNumber: string
@@ -151,7 +161,7 @@ export function PlanTrialSignupModal({
     if (isOpen) {
       setError(null)
       setCompletedData(null)
-      setUseFreeTrial(true)
+      setUseFreeTrial(currentPlanSupportsTrial)
       setDocumentError('')
       setDocumentSuccess('')
       if (user?.email && !email) {
@@ -161,13 +171,19 @@ export function PlanTrialSignupModal({
         setAdminName(String(user.user_metadata.display_name))
       }
     }
-  }, [isOpen, user])
+  }, [isOpen, user, currentPlanSupportsTrial])
+
+  useEffect(() => {
+    setUseFreeTrial(currentPlanSupportsTrial)
+  }, [currentPlan?.id, currentPlanSupportsTrial])
 
   const trialEndDate = useMemo(() => {
     const d = new Date()
-    d.setMonth(d.getMonth() + 1)
+    if (currentPlanTrialDays > 0) {
+      d.setDate(d.getDate() + currentPlanTrialDays)
+    }
     return d
-  }, [])
+  }, [currentPlanTrialDays])
 
   const includedMainModules = useMemo(() => {
     const codeSet = new Set(currentPlan?.modules ?? [])
@@ -321,7 +337,9 @@ export function PlanTrialSignupModal({
 
     if (!acceptedAutoSuspensionRule) {
       setError(
-        'Você deve confirmar ciência sobre a regra do período de teste de 1 mês e suspensão automática em caso de não pagamento no próximo mês.',
+        currentPlanSupportsTrial && useFreeTrial
+          ? `Você deve confirmar ciência sobre a regra do período de teste de ${formatPlanTrialDuration(currentPlanTrialDays)} e suspensão automática em caso de não pagamento.`
+          : 'Você deve confirmar ciência sobre as condições de cobrança mensal e suspensão automática em caso de não pagamento.',
       )
       return
     }
@@ -335,7 +353,8 @@ export function PlanTrialSignupModal({
       const baseSlug =
         generateSlug(cleanCompanyName) || `empresa-${Date.now().toString().slice(-5)}`
       const uniqueSlug = `${baseSlug}-${Math.random().toString(36).substring(2, 6)}`
-      const trialIso = useFreeTrial ? trialEndDate.toISOString() : null
+      const effectiveUseTrial = currentPlanSupportsTrial && useFreeTrial
+      const trialIso = effectiveUseTrial ? trialEndDate.toISOString() : null
 
       // 1. Registra o aceite jurídico com IP, data/hora e plano escolhido
       const acceptanceRecord = await termsAcceptanceService.recordAcceptance(cleanEmail, false, {
@@ -403,7 +422,7 @@ export function PlanTrialSignupModal({
               p_whatsapp: whatsapp.trim() || null,
               p_admin_email: cleanEmail,
               p_plan_id: currentPlan.id,
-              p_has_trial: useFreeTrial,
+              p_has_trial: effectiveUseTrial,
               p_billing_day: billingDay,
               p_payment_method: paymentMethod,
               p_terms_version: acceptanceRecord.version,
@@ -473,8 +492,8 @@ export function PlanTrialSignupModal({
         paymentMethod,
         startDate: new Date().toISOString().split('T')[0],
         durationMonths: 12,
-        hasTrialPeriod: useFreeTrial,
-        trialDurationMonths: useFreeTrial ? 1 : undefined,
+        hasTrialPeriod: effectiveUseTrial,
+        trialDurationMonths: effectiveUseTrial ? Math.max(1, Math.round(currentPlanTrialDays / 30)) : 0,
         trialEndsAt: trialIso,
         isSigned: true,
         signedAt: acceptanceRecord.acceptedAt,
@@ -483,9 +502,9 @@ export function PlanTrialSignupModal({
         customTerms: planTerm?.content
           ? `${planTerm.title} (v${acceptanceRecord.version}) — Aceito digitalmente por ${cleanEmail} (IP: ${acceptanceRecord.ip}) aos ${new Date(acceptanceRecord.acceptedAt).toLocaleString('pt-BR')}\n\n${planTerm.content}`
           : `Adesão digital na apresentação do site com aprovação dos Termos de Uso v${acceptanceRecord.version} e Política de Privacidade (IP: ${acceptanceRecord.ip}). ${
-              useFreeTrial
-                ? `1º mês gratuito (30 dias até ${trialEndFormatted}). A partir do próximo mês, o pagamento de ${formatCurrency(planPrice.toFixed(2))} é obrigatório para manter o acesso, ocorrendo retirada/suspensão automática do acesso em caso de não pagamento.`
-                : 'Assinatura mensal ativa com suspensão automática em caso de inadimplência.'
+              effectiveUseTrial
+                ? `Período gratuito de ${formatPlanTrialDuration(currentPlanTrialDays)} (até ${trialEndFormatted}). Após o período de teste, o pagamento de ${formatCurrency(planPrice.toFixed(2))} é obrigatório para manter o acesso, ocorrendo retirada/suspensão automática do acesso em caso de não pagamento.`
+                : 'Assinatura mensal ativa (sem período de teste grátis) com suspensão automática em caso de inadimplência.'
             }`,
       })
 
@@ -513,9 +532,10 @@ export function PlanTrialSignupModal({
         companyName: cleanCompanyName,
         planName: currentPlan.name,
         monthlyPrice: planPrice,
-        hasTrial: useFreeTrial,
+        hasTrial: effectiveUseTrial,
+        trialDays: effectiveUseTrial ? currentPlanTrialDays : 0,
         trialEndsAtFormatted: trialEndFormatted,
-        nextBillingDateFormatted: trialEndFormatted,
+        nextBillingDateFormatted: effectiveUseTrial ? trialEndFormatted : todayFormatted,
         contractNumber: generatedContractNumber,
         termsAcceptedAt: new Date(acceptanceRecord.acceptedAt).toLocaleString('pt-BR'),
         termsIp: acceptanceRecord.ip,
@@ -575,7 +595,7 @@ export function PlanTrialSignupModal({
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
                   <Clock className="h-3.5 w-3.5" />
                   {completedData.hasTrial
-                    ? '1º Mês Grátis Liberado (30 Dias Sem Custo)'
+                    ? `Teste Grátis Liberado (${formatPlanTrialDuration(completedData.trialDays)} Sem Custo)`
                     : 'Assinatura Registrada'}
                 </span>
                 <h3 className="text-2xl font-bold text-slate-900">
@@ -589,19 +609,31 @@ export function PlanTrialSignupModal({
 
               {/* Resumo Contratual e Cronograma de Cobrança */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                    1º Mês (Teste Grátis)
-                  </span>
-                  <p className="mt-1 text-xl font-black text-emerald-700">R$ 0,00</p>
-                  <span className="mt-1 block text-xs text-emerald-800">
-                    Grátis até <strong>{completedData.trialEndsAtFormatted}</strong>
-                  </span>
-                </div>
+                {completedData.hasTrial ? (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                      Período de Teste ({formatPlanTrialDuration(completedData.trialDays)})
+                    </span>
+                    <p className="mt-1 text-xl font-black text-emerald-700">R$ 0,00</p>
+                    <span className="mt-1 block text-xs text-emerald-800">
+                      Grátis até <strong>{completedData.trialEndsAtFormatted}</strong>
+                    </span>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">
+                      Modalidade
+                    </span>
+                    <p className="mt-1 text-lg font-black text-slate-900">Assinatura Direta</p>
+                    <span className="mt-1 block text-xs text-slate-600">
+                      Plano sem período de teste grátis
+                    </span>
+                  </div>
+                )}
 
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900 block">
-                    Próximo Mês (2º Mês)
+                    {completedData.hasTrial ? 'Após o Período Grátis' : 'Mensalidade do Plano'}
                   </span>
                   <p className="mt-1 text-xl font-black text-blue-700">
                     {formatCurrency(completedData.monthlyPrice.toFixed(2))}
@@ -632,13 +664,22 @@ export function PlanTrialSignupModal({
                   <span>Compromisso de Continuidade e Política de Acesso (Aprovado no Cadastro)</span>
                 </div>
                 <p className="leading-relaxed">
-                  Durante os primeiros 30 dias (até{' '}
-                  <strong>{completedData.trialEndsAtFormatted}</strong>), você utiliza todos os
-                  recursos do plano gratuitamente. Para continuar utilizando no próximo mês, basta
-                  quitar a fatura mensal em{' '}
+                  {completedData.hasTrial ? (
+                    <>
+                      Durante os primeiros {formatPlanTrialDuration(completedData.trialDays)} (até{' '}
+                      <strong>{completedData.trialEndsAtFormatted}</strong>), você utiliza todos os
+                      recursos do plano gratuitamente. Para continuar utilizando após o teste, basta
+                      quitar a fatura mensal em{' '}
+                    </>
+                  ) : (
+                    <>
+                      Sua assinatura está registrada sem período de teste grátis. Para manter o
+                      acesso ativo, basta quitar a fatura mensal em{' '}
+                    </>
+                  )}
                   <strong>Configurações da Empresa → Faturas do Sistema</strong>. Caso o pagamento
-                  não seja realizado no próximo mês, o sistema retirará automaticamente o acesso da
-                  conta conforme os Termos de Uso aprovados (IP registrado:{' '}
+                  não seja realizado, o sistema retirará automaticamente o acesso da conta conforme
+                  os Termos de Uso aprovados (IP registrado:{' '}
                   <span className="font-mono">{completedData.termsIp}</span>).
                 </p>
               </div>
@@ -727,10 +768,16 @@ export function PlanTrialSignupModal({
                             {plan.description}
                           </p>
                         </div>
-                        <div className="mt-3 pt-2 border-t border-slate-200/70 flex items-baseline justify-between">
-                          <span className="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
-                            1º Mês Grátis
-                          </span>
+                        <div className="mt-3 pt-2 border-t border-slate-200/70 flex items-baseline justify-between gap-1">
+                          {getPlanTrialDays(plan) > 0 ? (
+                            <span className="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
+                              {formatPlanTrialBadge(plan)}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                              Sem teste
+                            </span>
+                          )}
                           <span className="text-xs font-extrabold text-slate-900">
                             {formatCurrency(price.toFixed(2))}
                             <span className="text-[10px] font-normal text-slate-500">/mês</span>
@@ -742,69 +789,79 @@ export function PlanTrialSignupModal({
                 </div>
               </div>
 
-              {/* 2. Opção de Teste Grátis de 1 Mês & Regra do Próximo Mês */}
-              <div className="rounded-2xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-white to-blue-50/50 p-4 sm:p-5 space-y-3.5 shadow-xs">
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={useFreeTrial}
-                    onChange={(e) => setUseFreeTrial(e.target.checked)}
-                    className="mt-1 h-4 w-4 rounded border-emerald-400 text-emerald-600 accent-emerald-600 cursor-pointer"
-                  />
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                        <Clock className="h-4 w-4 text-emerald-600" />
-                        Ativar Teste Grátis de 1 Mês (30 Dias Sem Custo)
-                      </span>
-                      <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
-                        Hoje: R$ 0,00
-                      </span>
+              {/* 2. Opção de Teste Grátis (quando habilitado no plano) ou Contratação Direta */}
+              {currentPlanSupportsTrial ? (
+                <div className="rounded-2xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-white to-blue-50/50 p-4 sm:p-5 space-y-3.5 shadow-xs">
+                  <label className="flex items-start gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={useFreeTrial}
+                      onChange={(e) => setUseFreeTrial(e.target.checked)}
+                      className="mt-1 h-4 w-4 rounded border-emerald-400 text-emerald-600 accent-emerald-600 cursor-pointer"
+                    />
+                    <div className="flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                          <Clock className="h-4 w-4 text-emerald-600" />
+                          Ativar Teste Grátis de {formatPlanTrialDuration(currentPlanTrialDays)} (Sem Custo)
+                        </span>
+                        <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                          Hoje: R$ 0,00
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                        Teste o plano <strong>{currentPlan.name}</strong> gratuitamente por{' '}
+                        <strong>{formatPlanTrialDuration(currentPlanTrialDays)}</strong> ({todayFormatted} a{' '}
+                        {trialEndFormatted}). Nenhuma cobrança é realizada agora.
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                      Teste o plano <strong>{currentPlan.name}</strong> gratuitamente por{' '}
-                      <strong>1 mês completo</strong> ({todayFormatted} a {trialEndFormatted}).
-                      Nenhuma cobrança é realizada agora.
-                    </p>
-                  </div>
-                </label>
+                  </label>
 
-                {/* Linha do Tempo Hoje vs Próximo Mês vs Regra de Suspensão */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-200/70 text-xs">
-                  <div className="rounded-xl bg-white/90 border border-emerald-200 p-3">
-                    <div className="flex items-center gap-1.5 font-bold text-emerald-800">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      <span>1º Mês (Hoje até {trialEndFormatted})</span>
+                  {/* Linha do Tempo Hoje vs Pós-Teste vs Regra de Suspensão */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-200/70 text-xs">
+                    <div className="rounded-xl bg-white/90 border border-emerald-200 p-3">
+                      <div className="flex items-center gap-1.5 font-bold text-emerald-800">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        <span>Período Grátis ({todayFormatted} até {trialEndFormatted})</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        <strong>100% Gratuito (R$ 0,00)</strong> por {formatPlanTrialDuration(currentPlanTrialDays)}. Acesso total aos módulos do plano escolhido.
+                      </p>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-600">
-                      <strong>100% Gratuito (R$ 0,00)</strong>. Acesso total aos módulos do plano
-                      escolhido.
-                    </p>
-                  </div>
 
-                  <div className="rounded-xl bg-white/90 border border-blue-200 p-3">
-                    <div className="flex items-center gap-1.5 font-bold text-blue-900">
-                      <Calendar className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                      <span>Próximo Mês ({trialEndFormatted})</span>
+                    <div className="rounded-xl bg-white/90 border border-blue-200 p-3">
+                      <div className="flex items-center gap-1.5 font-bold text-blue-900">
+                        <Calendar className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                        <span>Após o Teste ({trialEndFormatted})</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        Para continuar utilizando, pague a mensalidade de{' '}
+                        <strong>{formatCurrency(planPrice.toFixed(2))}</strong> via PIX ou Boleto.
+                      </p>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-600">
-                      Para continuar utilizando, pague a mensalidade de{' '}
-                      <strong>{formatCurrency(planPrice.toFixed(2))}</strong> via PIX ou Boleto.
-                    </p>
-                  </div>
 
-                  <div className="rounded-xl bg-amber-50/90 border border-amber-200 p-3">
-                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                      <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                      <span>Caso Não Haja Pagamento</span>
+                    <div className="rounded-xl bg-amber-50/90 border border-amber-200 p-3">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                        <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span>Caso Não Haja Pagamento</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-amber-900/90">
+                        O sistema <strong>retira o acesso automaticamente</strong> conforme os Termos
+                        de Uso aprovados no cadastro.
+                      </p>
                     </div>
-                    <p className="mt-1 text-[11px] text-amber-900/90">
-                      O sistema <strong>retira o acesso automaticamente</strong> conforme os Termos
-                      de Uso aprovados no cadastro.
-                    </p>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 text-xs text-blue-950 space-y-1">
+                  <p className="font-extrabold text-blue-900">
+                    Contratação Direta — {formatCurrency(planPrice.toFixed(2))}/mês
+                  </p>
+                  <p className="text-blue-800 leading-relaxed">
+                    O plano <strong>{currentPlan.name}</strong> não possui período de teste grátis. A primeira mensalidade será gerada na contratação via PIX ou Boleto.
+                  </p>
+                </div>
+              )}
 
               {/* 3. Dados da Empresa e Administrador */}
               <div className="space-y-4">
@@ -1047,11 +1104,23 @@ export function PlanTrialSignupModal({
                     required
                   />
                   <span className="leading-relaxed">
-                    <strong>Ciência de Cobrança Futura e Retirada de Acesso:</strong> Estou ciente
-                    de que o <strong>1º mês é gratuito</strong> para teste e que, no{' '}
-                    <strong>próximo mês</strong>, terei que pagar a mensalidade do plano (
-                    <strong>{formatCurrency(planPrice.toFixed(2))}/mês</strong>) para continuar
-                    utilizando. Concordo que, <strong>caso eu não pague</strong>, o sistema{' '}
+                    <strong>Ciência de Cobrança e Retirada de Acesso:</strong>{' '}
+                    {currentPlanSupportsTrial && useFreeTrial ? (
+                      <>
+                        Estou ciente de que o período de{' '}
+                        <strong>{formatPlanTrialDuration(currentPlanTrialDays)} é gratuito</strong>{' '}
+                        para teste e que, após esse prazo, terei que pagar a mensalidade do plano (
+                        <strong>{formatCurrency(planPrice.toFixed(2))}/mês</strong>) para continuar
+                        utilizando.
+                      </>
+                    ) : (
+                      <>
+                        Estou ciente de que o plano escolhido possui mensalidade de{' '}
+                        <strong>{formatCurrency(planPrice.toFixed(2))}/mês</strong> sem período de
+                        teste grátis.
+                      </>
+                    )}{' '}
+                    Concordo que, <strong>caso eu não pague</strong>, o sistema{' '}
                     <strong>retirará automaticamente o meu acesso</strong> de acordo com as
                     políticas e termos de uso aprovados neste cadastro.
                   </span>
@@ -1081,8 +1150,8 @@ export function PlanTrialSignupModal({
                     className="flex-1 sm:flex-initial gap-2 bg-[#F5820D] hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-md shadow-blue-600/20"
                   >
                     <span>
-                      {useFreeTrial
-                        ? 'Iniciar 1 Mês de Teste Grátis'
+                      {currentPlanSupportsTrial && useFreeTrial
+                        ? `Iniciar ${formatPlanTrialDuration(currentPlanTrialDays)} de Teste Grátis`
                         : 'Contratar Plano Agora'}
                     </span>
                     <ArrowRight className="h-4 w-4" />

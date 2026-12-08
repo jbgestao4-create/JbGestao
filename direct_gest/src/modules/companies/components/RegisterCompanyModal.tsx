@@ -30,7 +30,13 @@ import {
   lookupPostalAddress,
 } from '@modules/customers/utils/postal-code'
 import { companyManagementService } from '../services/company-management.service'
-import { accessPlanService, type AccessPlan } from '../services/access-plan.service'
+import {
+  accessPlanService,
+  formatPlanTrialBadge,
+  formatPlanTrialDuration,
+  getPlanTrialDays,
+  type AccessPlan,
+} from '../services/access-plan.service'
 import { contractService } from '../services/contract.service'
 import { planTermsService } from '@shared/services/plan-terms.service'
 
@@ -124,7 +130,9 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
       void accessPlanService.list().then((res) => {
         if (res.success && res.data.length > 0) {
           setAccessPlans(res.data)
-          setSelectedPlanId(res.data[0].id)
+          const initialPlan = res.data[0]
+          setSelectedPlanId(initialPlan.id)
+          setHasTrialPeriod(getPlanTrialDays(initialPlan) > 0)
         } else {
           setAccessPlans([])
         }
@@ -306,6 +314,9 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
     const parsedBillingDay = Math.min(Math.max(Number(billingDay) || 10, 1), 28)
     const parsedSetupFee = Math.max(parseFloat(setupFee) || 0, 0)
 
+    const selectedPlanTrialDays = selectedPlan ? getPlanTrialDays(selectedPlan) : 30
+    const effectiveTrialDays = hasTrialPeriod ? (selectedPlanTrialDays > 0 ? selectedPlanTrialDays : 30) : 0
+
     setIsLoading(true)
     const res = await companyManagementService.registerCompanyWithAdmin({
       name: name.trim(),
@@ -321,12 +332,15 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
       adminPhone: adminPhone.trim(),
       adminPassword: adminPassword.trim(),
       modules: selectedPlan ? selectedPlan.modules : [],
+      trialDays: effectiveTrialDays,
     })
 
     if (res.success && res.data?.organizationId) {
       const trialEndDate = new Date()
-      trialEndDate.setDate(trialEndDate.getDate() + 30)
-      const trialEndsAtIso = hasTrialPeriod ? trialEndDate.toISOString() : null
+      if (effectiveTrialDays > 0) {
+        trialEndDate.setDate(trialEndDate.getDate() + effectiveTrialDays)
+      }
+      const trialEndsAtIso = effectiveTrialDays > 0 ? trialEndDate.toISOString() : null
 
       try {
         await companyManagementService.setTrialPeriod(res.data.organizationId, trialEndsAtIso)
@@ -362,8 +376,9 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
             paymentMethod: paymentMethod || 'PIX / Boleto Bancário',
             startDate: new Date().toISOString().split('T')[0],
             durationMonths: 12,
-            hasTrialPeriod,
-            trialDurationMonths: hasTrialPeriod ? 1 : 0,
+            hasTrialPeriod: effectiveTrialDays > 0,
+            trialDurationMonths:
+              effectiveTrialDays > 0 ? Math.max(1, Math.round(effectiveTrialDays / 30)) : 0,
             trialEndsAt: trialEndsAtIso ? trialEndsAtIso.split('T')[0] : null,
             isSigned: false, // Será assinado eletronicamente no primeiro acesso/aceite do cliente
             status: 'active',
@@ -668,7 +683,10 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
                       key={plan.id}
                       type="button"
                       disabled={isLoading}
-                      onClick={() => setSelectedPlanId(plan.id)}
+                      onClick={() => {
+                        setSelectedPlanId(plan.id)
+                        setHasTrialPeriod(getPlanTrialDays(plan) > 0)
+                      }}
                       className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
                         isSelected
                           ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/25 dark:border-blue-500 dark:bg-blue-950/40'
@@ -676,8 +694,13 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="font-bold text-sm text-gray-900 dark:text-white leading-snug">
-                          {plan.name}
+                        <div className="flex flex-wrap items-center gap-1.5 font-bold text-sm text-gray-900 dark:text-white leading-snug">
+                          <span>{plan.name}</span>
+                          {plan.isMostPopular && (
+                            <span className="rounded-full bg-[#F5820D] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                              ★ Mais escolhido
+                            </span>
+                          )}
                         </div>
                         <span
                           className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
@@ -701,7 +724,8 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
                             : 'Sob consulta'}
                         </span>
                         <span className="text-gray-400 dark:text-slate-500">
-                          {plan.modules.length} {plan.modules.length === 1 ? 'permissão' : 'permissões'}
+                          {getPlanTrialDays(plan) > 0 ? formatPlanTrialBadge(plan) : 'Sem teste grátis'} • {plan.modules.length}{' '}
+                          {plan.modules.length === 1 ? 'permissão' : 'permissões'}
                         </span>
                       </div>
                     </button>
@@ -833,7 +857,7 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
               </div>
             </div>
 
-            {/* Opção 30 dias de teste */}
+            {/* Opção de período de teste gratuito (dinâmico conforme plano) */}
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 transition-colors hover:bg-emerald-50 dark:border-emerald-900/50 dark:bg-emerald-950/20">
               <input
                 type="checkbox"
@@ -843,10 +867,18 @@ export function RegisterCompanyModal({ isOpen, onClose, onSuccess }: RegisterCom
               />
               <div>
                 <span className="block text-sm font-semibold text-emerald-900 dark:text-emerald-300">
-                  Liberar 30 dias de teste gratuito
+                  Liberar{' '}
+                  {formatPlanTrialDuration(
+                    currentSelectedPlan && getPlanTrialDays(currentSelectedPlan) > 0
+                      ? getPlanTrialDays(currentSelectedPlan)
+                      : 30,
+                  )}{' '}
+                  de teste gratuito
                 </span>
                 <span className="mt-0.5 block text-xs text-emerald-700 dark:text-emerald-400">
-                  Quando marcado, a empresa terá 30 dias de acesso gratuito e o boleto/fatura será gerado automaticamente 7 dias antes da data de vencimento selecionada.
+                  {currentSelectedPlan && getPlanTrialDays(currentSelectedPlan) === 0
+                    ? 'O plano selecionado está configurado sem período de teste grátis. Marque manualmente apenas se quiser conceder uma exceção.'
+                    : `Quando marcado, a empresa terá ${formatPlanTrialDuration(currentSelectedPlan && getPlanTrialDays(currentSelectedPlan) > 0 ? getPlanTrialDays(currentSelectedPlan) : 30)} de acesso gratuito e o boleto/fatura será gerado automaticamente 7 dias antes da data de vencimento selecionada.`}
                 </span>
               </div>
             </label>

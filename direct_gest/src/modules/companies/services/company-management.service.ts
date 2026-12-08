@@ -59,6 +59,7 @@ export interface RegisterCompanyParams {
   responsible?: string
   notes?: string
   modules: DashboardModuleCode[]
+  trialDays?: number
 }
 
 export interface UpdateCompanyDetailsParams {
@@ -1245,9 +1246,16 @@ export const companyManagementService = {
         logger.warn('Aviso ao registrar usuário via ephemeral auth client', { error: String(e) })
       }
 
-      const trialEndsAtDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      const effectiveTrialDays =
+        typeof params.trialDays === 'number' && Number.isFinite(params.trialDays)
+          ? Math.max(0, Math.floor(params.trialDays))
+          : 30
+      const trialEndsAtDate =
+        effectiveTrialDays > 0
+          ? new Date(Date.now() + effectiveTrialDays * 24 * 60 * 60 * 1000).toISOString()
+          : null
 
-      // 1. Tenta a RPC atômica completa (garantindo 30 dias de teste)
+      // 1. Tenta a RPC atômica completa respeitando a quantidade de dias de teste configurada
       const { data, error } = await supabase.rpc('admin_register_company_with_admin', {
         p_org_name: params.name.trim(),
         p_org_slug: cleanSlug,
@@ -1255,7 +1263,7 @@ export const companyManagementService = {
         p_admin_email: cleanEmail,
         p_admin_password: cleanPassword,
         p_modules: params.modules,
-        p_trial_days: 30,
+        p_trial_days: effectiveTrialDays,
       })
 
       // 2. Se a RPC não foi instalada no Supabase ainda (erro de schema cache), aciona o fallback resiliente
@@ -1457,7 +1465,14 @@ export const companyManagementService = {
         .filter(Boolean)
         .join(', ')
 
-      const trialEndsAtDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      const effectiveTrialDays =
+        typeof params.trialDays === 'number' && Number.isFinite(params.trialDays)
+          ? Math.max(0, Math.floor(params.trialDays))
+          : 30
+      const trialEndsAtDate =
+        effectiveTrialDays > 0
+          ? new Date(Date.now() + effectiveTrialDays * 24 * 60 * 60 * 1000).toISOString()
+          : null
 
       // 1. Tenta a RPC pública que aceita anon/authenticated
       const { data, error } = await supabase.rpc('public_register_company_with_admin', {
@@ -1467,7 +1482,7 @@ export const companyManagementService = {
         p_admin_email: cleanEmail,
         p_admin_password: cleanPassword,
         p_modules: params.modules,
-        p_trial_days: 30,
+        p_trial_days: effectiveTrialDays,
         p_cnpj: cleanCnpj,
         p_responsible_name: params.responsible?.trim() || cleanAdminName,
         p_whatsapp: cleanAdminPhone,

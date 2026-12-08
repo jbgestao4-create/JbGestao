@@ -21,6 +21,8 @@ import {
 } from '@shared/services/plan-terms.service'
 import {
   accessPlanService,
+  formatPlanTrialBadge,
+  getPlanTrialDays,
   type AccessPlan,
   SYSTEM_DEFAULT_ACCESS_PLANS,
 } from '@modules/companies/services/access-plan.service'
@@ -383,7 +385,9 @@ export function PlanTermsSection({ onOpenManagePlans }: PlanTermsSectionProps = 
               <div className="flex items-center justify-between">
                 <span className="text-xs text-slate-500 dark:text-slate-400">Período de Testes:</span>
                 <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
-                  30 dias grátis (Trial)
+                  {getPlanTrialDays(currentPlan) > 0
+                    ? `${formatPlanTrialBadge(currentPlan)} (Trial)`
+                    : 'Sem teste grátis'}
                 </span>
               </div>
               <div className="flex items-center justify-between">

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
-import { AlertCircle, ArrowLeft, CheckCircle2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { AlertCircle, ArrowLeft, CheckCircle2, Clock, Pencil, Plus, Star, Trash2, X } from 'lucide-react'
 import { Button } from '@shared/components/ui/Button'
 import { CompanyModulesSelector } from './CompanyModulesSelector'
 import {
   accessPlanService,
+  formatPlanTrialBadge,
+  getPlanTrialDays,
   MIN_SYSTEM_ACCESS_PLANS,
   type AccessPlan,
 } from '../services/access-plan.service'
@@ -37,10 +39,16 @@ export function ManageAccessPlansModal({
   const [modules, setModules] = useState<DashboardModuleCode[]>([])
   const [isActive, setIsActive] = useState(true)
   const [monthlyPrice, setMonthlyPrice] = useState('')
+  const [hasFreeTrial, setHasFreeTrial] = useState(true)
+  const [freeTrialDays, setFreeTrialDays] = useState('30')
+  const [isMostPopular, setIsMostPopular] = useState(false)
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId)
+  const otherMostPopularPlan = plans.find(
+    (plan) => plan.isMostPopular && plan.id !== editingPlan?.id,
+  )
   const canRemovePlan = plans.length > MIN_SYSTEM_ACCESS_PLANS
   const isSameAssignment =
     Boolean(
@@ -77,6 +85,9 @@ export function ManageAccessPlansModal({
     setModules([])
     setIsActive(true)
     setMonthlyPrice('')
+    setHasFreeTrial(true)
+    setFreeTrialDays('30')
+    setIsMostPopular(false)
     setError('')
   }
 
@@ -88,6 +99,10 @@ export function ManageAccessPlansModal({
     setModules(plan?.modules ?? [])
     setIsActive(plan?.isActive ?? true)
     setMonthlyPrice(plan?.monthlyPrice !== undefined ? plan.monthlyPrice.toFixed(2) : '189.90')
+    const planHasTrial = plan ? plan.hasFreeTrial && plan.freeTrialDays > 0 : true
+    setHasFreeTrial(planHasTrial)
+    setFreeTrialDays(planHasTrial ? String(plan?.freeTrialDays || 30) : '30')
+    setIsMostPopular(Boolean(plan?.isMostPopular))
     setError('')
   }
 
@@ -97,15 +112,28 @@ export function ManageAccessPlansModal({
       setError('Informe o nome do plano.')
       return
     }
-    setIsLoading(true)
-    setError('')
     const parsedPrice = Number(monthlyPrice.replace(/\./g, '').replace(',', '.'))
     const normalizedPrice = monthlyPrice.includes(',') ? parsedPrice : Number(monthlyPrice)
     if (!Number.isFinite(normalizedPrice) || normalizedPrice <= 0) {
       setError('Informe um valor mensal válido para o plano.')
-      setIsLoading(false)
       return
     }
+    const parsedTrialDays = hasFreeTrial ? Number.parseInt(freeTrialDays.trim(), 10) : 0
+    if (
+      hasFreeTrial &&
+      (!Number.isFinite(parsedTrialDays) || parsedTrialDays < 1 || parsedTrialDays > 365)
+    ) {
+      setError('Informe uma quantidade válida de dias para o período teste grátis (entre 1 e 365 dias).')
+      return
+    }
+    if (isMostPopular && otherMostPopularPlan) {
+      setError(
+        `O plano "${otherMostPopularPlan.name}" já está marcado como "Mais escolhido". Desmarque-o primeiro para selecionar outro plano.`,
+      )
+      return
+    }
+    setIsLoading(true)
+    setError('')
     const result = await accessPlanService.save({
       id: editingPlan?.id,
       name,
@@ -113,6 +141,9 @@ export function ManageAccessPlansModal({
       modules,
       isActive,
       monthlyPrice: normalizedPrice,
+      hasFreeTrial,
+      freeTrialDays: hasFreeTrial ? parsedTrialDays : 0,
+      isMostPopular,
     })
     if (result.success) {
       await loadPlans()
@@ -259,6 +290,111 @@ export function ManageAccessPlansModal({
                 />
                 Disponível para seleção
               </label>
+
+              {/* Configuração: Período teste grátis */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-3">
+                <label className="flex items-start gap-2.5 text-xs font-semibold text-gray-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasFreeTrial}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked
+                      setHasFreeTrial(checked)
+                      if (checked && (!freeTrialDays || Number(freeTrialDays) <= 0)) {
+                        setFreeTrialDays('30')
+                      }
+                    }}
+                    disabled={isLoading}
+                    className="mt-0.5 h-4 w-4 rounded border-emerald-400 accent-emerald-600 cursor-pointer"
+                  />
+                  <span className="flex-1">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-900">
+                      <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                      Período teste grátis
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-normal text-gray-600">
+                      {hasFreeTrial
+                        ? 'Informe abaixo a quantidade de dias gratuitos para este plano.'
+                        : 'Desmarcado: este plano não terá período de teste grátis.'}
+                    </span>
+                  </span>
+                </label>
+
+                {hasFreeTrial && (
+                  <label className="block pl-6 text-xs font-semibold text-gray-800">
+                    Quantidade de dias de teste grátis
+                    <div className="mt-1 flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        step={1}
+                        required
+                        value={freeTrialDays}
+                        onChange={(event) => {
+                          setFreeTrialDays(event.currentTarget.value)
+                        }}
+                        disabled={isLoading}
+                        placeholder="Ex: 30"
+                        className="w-32 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-900"
+                      />
+                      <span className="text-xs font-medium text-gray-600">
+                        {Number(freeTrialDays) === 1 ? 'dia grátis' : 'dias grátis'}
+                      </span>
+                    </div>
+                    <span className="mt-1 block text-[11px] font-normal text-gray-500">
+                      Reflete automaticamente nos cards de /apresentacao#planos, cadastro público e contratos.
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              {/* Configuração: Plano mais escolhido (exclusivo — somente 1 plano) */}
+              <div
+                className={`rounded-xl border p-3.5 space-y-2 ${
+                  otherMostPopularPlan
+                    ? 'border-amber-200 bg-amber-50/60'
+                    : isMostPopular
+                      ? 'border-[#F5820D] bg-orange-50/60'
+                      : 'border-gray-200 bg-gray-50/60'
+                }`}
+              >
+                <label
+                  className={`flex items-start gap-2.5 text-xs font-semibold ${
+                    otherMostPopularPlan
+                      ? 'cursor-not-allowed text-gray-500'
+                      : 'cursor-pointer text-gray-900'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isMostPopular}
+                    onChange={(event) => {
+                      if (otherMostPopularPlan) return
+                      setIsMostPopular(event.currentTarget.checked)
+                    }}
+                    disabled={isLoading || Boolean(otherMostPopularPlan)}
+                    className="mt-0.5 h-4 w-4 rounded border-orange-400 accent-[#F5820D] disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  <span className="flex-1">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Star className="h-3.5 w-3.5 text-[#F5820D]" />
+                      Destacar como &ldquo;Mais escolhido pelas empresas&rdquo;
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-normal text-gray-600">
+                      Exibe o selo e a borda de destaque laranja em /apresentacao#planos. Somente um plano pode estar selecionado.
+                    </span>
+                  </span>
+                </label>
+
+                {otherMostPopularPlan && (
+                  <p className="ml-6 rounded-lg border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                    O plano <strong>&ldquo;{otherMostPopularPlan.name}&rdquo;</strong> já está marcado como{' '}
+                    <strong>Mais escolhido</strong>. Para selecionar este plano, primeiro desmarque a opção em{' '}
+                    <strong>&ldquo;{otherMostPopularPlan.name}&rdquo;</strong>.
+                  </p>
+                )}
+              </div>
               <CompanyModulesSelector
                 title="Recursos do plano"
                 description="Marque os módulos e funções que este plano libera."
@@ -366,7 +502,25 @@ export function ManageAccessPlansModal({
                     disabled={!plan.isActive || plan.isLocked || isLoading}
                     className="flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <p className="text-sm font-semibold text-gray-900">{plan.name}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-semibold text-gray-900">{plan.name}</p>
+                      {plan.isMostPopular && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F5820D] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                          <Star className="h-2.5 w-2.5 fill-current" />
+                          Mais escolhido
+                        </span>
+                      )}
+                      {getPlanTrialDays(plan) > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <Clock className="h-2.5 w-2.5" />
+                          {formatPlanTrialBadge(plan)}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
+                          Sem teste grátis
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-gray-500">
                       {plan.isActive ? 'Ativo' : 'Desativado'}{plan.isSystem ? ' • Padrão' : ''}
                       {plan.monthlyPrice !== undefined ? ` • R$ ${plan.monthlyPrice.toFixed(2).replace('.', ',')}/mês` : ''}

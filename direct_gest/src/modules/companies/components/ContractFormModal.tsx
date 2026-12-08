@@ -29,6 +29,7 @@ import {
 } from '../services/contract.service'
 import {
   accessPlanService,
+  getPlanTrialDays,
   SYSTEM_DEFAULT_ACCESS_PLANS,
   type AccessPlan,
 } from '../services/access-plan.service'
@@ -221,6 +222,7 @@ function ContractFormModalContent({
       if (typeof matchedPlan.monthlyPrice === 'number' && matchedPlan.monthlyPrice > 0) {
         setMonthlyAmount(matchedPlan.monthlyPrice.toFixed(2))
       }
+      setHasTrialPeriod(getPlanTrialDays(matchedPlan) > 0)
     }
   }, [initialContract, selectedCompanyId, availablePlans, existingCompanies])
 

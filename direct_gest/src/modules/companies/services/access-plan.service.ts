@@ -12,6 +12,9 @@ export interface AccessPlan {
   isSystem: boolean
   isLocked: boolean
   monthlyPrice?: number
+  hasFreeTrial: boolean
+  freeTrialDays: number
+  isMostPopular: boolean
 }
 
 export interface SaveAccessPlanParams {
@@ -21,11 +24,85 @@ export interface SaveAccessPlanParams {
   modules: DashboardModuleCode[]
   isActive: boolean
   monthlyPrice?: number
+  hasFreeTrial?: boolean
+  freeTrialDays?: number
+  isMostPopular?: boolean
 }
 
-const PUBLIC_PLANS_CACHE_KEY = 'jb_public_access_plans_cache_v2'
+interface AccessPlanLocalMeta {
+  hasFreeTrial: boolean
+  freeTrialDays: number
+  isMostPopular: boolean
+}
+
+const PUBLIC_PLANS_CACHE_KEY = 'jb_public_access_plans_cache_v3'
+const PLAN_META_OVERLAY_STORAGE_KEY = 'directgest_access_plan_meta_v1'
 const REMOVED_PLAN_IDS_STORAGE_KEY = 'jb_removed_access_plan_ids_v1'
 export const MIN_SYSTEM_ACCESS_PLANS = 1
+
+export function getPlanTrialDays(
+  plan?: Pick<AccessPlan, 'hasFreeTrial' | 'freeTrialDays'> | null,
+): number {
+  if (!plan || !plan.hasFreeTrial) return 0
+  const days = Math.floor(Number(plan.freeTrialDays) || 0)
+  return days > 0 ? days : 0
+}
+
+export function formatPlanTrialDuration(days: number): string {
+  const safeDays = Math.max(0, Math.floor(days))
+  if (safeDays === 1) return '1 dia'
+  return `${safeDays} dias`
+}
+
+export function formatPlanTrialBadge(
+  plan?: Pick<AccessPlan, 'hasFreeTrial' | 'freeTrialDays'> | null,
+): string {
+  const days = getPlanTrialDays(plan)
+  if (days <= 0) return ''
+  return `${formatPlanTrialDuration(days)} grátis`
+}
+
+export function getMostPopularPlan(plans: AccessPlan[]): AccessPlan | null {
+  return plans.find((p) => p.isActive && !p.isLocked && p.isMostPopular) ?? null
+}
+
+function getLocalPlanMetaMap(): Record<string, AccessPlanLocalMeta> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(PLAN_META_OVERLAY_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, AccessPlanLocalMeta>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveLocalPlanMeta(planId: string, meta: AccessPlanLocalMeta): void {
+  if (typeof window === 'undefined') return
+  try {
+    const current = getLocalPlanMetaMap()
+    current[planId] = meta
+    localStorage.setItem(PLAN_META_OVERLAY_STORAGE_KEY, JSON.stringify(current))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function removeLocalPlanMeta(planId: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    const current = getLocalPlanMetaMap()
+    if (planId in current) {
+      delete current[planId]
+      localStorage.setItem(PLAN_META_OVERLAY_STORAGE_KEY, JSON.stringify(current))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function normalizePlanNameKey(name: string): string {
   return (name || '')
@@ -259,6 +336,9 @@ export const SYSTEM_DEFAULT_ACCESS_PLANS: AccessPlan[] = [
     isSystem: true,
     isLocked: false,
     monthlyPrice: 89.9,
+    hasFreeTrial: true,
+    freeTrialDays: 30,
+    isMostPopular: false,
   },
   {
     id: '00000000-0000-4000-8000-000000000002',
@@ -308,6 +388,9 @@ export const SYSTEM_DEFAULT_ACCESS_PLANS: AccessPlan[] = [
     isSystem: true,
     isLocked: false,
     monthlyPrice: 189.9,
+    hasFreeTrial: true,
+    freeTrialDays: 30,
+    isMostPopular: true,
   },
   {
     id: '00000000-0000-4000-8000-000000000004',
@@ -361,6 +444,9 @@ export const SYSTEM_DEFAULT_ACCESS_PLANS: AccessPlan[] = [
     isSystem: true,
     isLocked: false,
     monthlyPrice: 279.9,
+    hasFreeTrial: true,
+    freeTrialDays: 30,
+    isMostPopular: false,
   },
 ]
 
@@ -427,6 +513,36 @@ function mapAccessPlan(value: unknown): AccessPlan {
       ? rawPrice
       : (DEFAULT_PLAN_PRICES_BY_ID[plan.id] ?? 189.9)
 
+  const localMetaMap = getLocalPlanMetaMap()
+  const localMeta = localMetaMap[plan.id]
+  const hasServerTrialField = 'has_free_trial' in plan || 'hasFreeTrial' in plan
+  const hasServerPopularField = 'is_most_popular' in plan || 'isMostPopular' in plan
+
+  const hasFreeTrial = hasServerTrialField
+    ? Boolean(plan.has_free_trial ?? plan.hasFreeTrial)
+    : localMeta
+      ? localMeta.hasFreeTrial
+      : true
+
+  const rawTrialDays = hasServerTrialField
+    ? Number(plan.free_trial_days ?? plan.freeTrialDays)
+    : localMeta
+      ? localMeta.freeTrialDays
+      : 30
+
+  const freeTrialDays = hasFreeTrial
+    ? Number.isFinite(rawTrialDays) && rawTrialDays > 0
+      ? Math.floor(rawTrialDays)
+      : 30
+    : 0
+
+  const hasAnyLocalPopularOverride = Object.values(localMetaMap).some((m) => m.isMostPopular)
+  const isMostPopular = hasServerPopularField
+    ? Boolean(plan.is_most_popular ?? plan.isMostPopular)
+    : localMeta
+      ? localMeta.isMostPopular
+      : !hasAnyLocalPopularOverride && plan.id === '00000000-0000-4000-8000-000000000002'
+
   return {
     id: plan.id,
     name: plan.name,
@@ -436,6 +552,9 @@ function mapAccessPlan(value: unknown): AccessPlan {
     isSystem: plan.is_system === true,
     isLocked: plan.is_locked === true,
     monthlyPrice,
+    hasFreeTrial,
+    freeTrialDays,
+    isMostPopular,
   }
 }
 
@@ -551,7 +670,33 @@ export const accessPlanService = {
 
   async save(params: SaveAccessPlanParams): Promise<ServiceResult<AccessPlan>> {
     try {
-      const response = parseRpcResponse(await supabase.rpc('admin_save_access_plan', {
+      const hasFreeTrial = params.hasFreeTrial ?? true
+      const freeTrialDays = hasFreeTrial ? Math.floor(Number(params.freeTrialDays ?? 30)) : 0
+      const isMostPopular = Boolean(params.isMostPopular)
+
+      if (hasFreeTrial && (!Number.isFinite(freeTrialDays) || freeTrialDays < 1 || freeTrialDays > 365)) {
+        return {
+          success: false,
+          error: 'Informe uma quantidade válida de dias para o período de teste grátis (entre 1 e 365 dias).',
+        }
+      }
+
+      const currentPlansForValidation = applyRemovedPlansFilter(
+        getCachedPlans() ?? [...SYSTEM_DEFAULT_ACCESS_PLANS],
+      )
+      if (isMostPopular) {
+        const otherPopular = currentPlansForValidation.find(
+          (p) => p.isMostPopular && p.id !== params.id,
+        )
+        if (otherPopular) {
+          return {
+            success: false,
+            error: `O plano "${otherPopular.name}" já está marcado como "Mais escolhido". Desmarque-o primeiro para selecionar outro plano.`,
+          }
+        }
+      }
+
+      const basePayload = {
         p_id: params.id ?? null,
         p_name: params.name.trim(),
         p_description: params.description.trim(),
@@ -561,7 +706,28 @@ export const accessPlanService = {
           typeof params.monthlyPrice === 'number' && params.monthlyPrice >= 0
             ? params.monthlyPrice
             : null,
-      }))
+      }
+
+      let response = parseRpcResponse(
+        await supabase.rpc('admin_save_access_plan', {
+          ...basePayload,
+          p_has_free_trial: hasFreeTrial,
+          p_free_trial_days: freeTrialDays,
+          p_is_most_popular: isMostPopular,
+        }),
+      )
+
+      // Fallback resiliente caso a migration 00160 ainda não tenha sido aplicada no banco remoto
+      const firstErrMsg = getRpcErrorMessage(response.error) || ''
+      const isMissingExtendedSignature =
+        Boolean(response.error) &&
+        (firstErrMsg.includes('Could not find the function') ||
+          firstErrMsg.includes('schema cache') ||
+          (response.error as { code?: string })?.code === 'PGRST202')
+
+      if (isMissingExtendedSignature) {
+        response = parseRpcResponse(await supabase.rpc('admin_save_access_plan', basePayload))
+      }
 
       if (response.error) {
         logger.error('Erro ao salvar plano de acesso', response.error)
@@ -572,9 +738,19 @@ export const accessPlanService = {
       }
 
       const saved = mapAccessPlan(response.data)
+      saved.hasFreeTrial = hasFreeTrial
+      saved.freeTrialDays = freeTrialDays
+      saved.isMostPopular = isMostPopular
       if (typeof params.monthlyPrice === 'number' && params.monthlyPrice > 0) {
         saved.monthlyPrice = params.monthlyPrice
       }
+
+      saveLocalPlanMeta(saved.id, {
+        hasFreeTrial,
+        freeTrialDays,
+        isMostPopular,
+      })
+
       removeFromRemovedPlanKeys(saved.id, saved.name)
       const currentCached = applyRemovedPlansFilter(getCachedPlans() ?? [...SYSTEM_DEFAULT_ACCESS_PLANS])
       const idx = currentCached.findIndex((p) => p.id === saved.id)
@@ -658,6 +834,7 @@ export const accessPlanService = {
       }
 
       addRemovedPlanKey(id, targetPlan?.name)
+      removeLocalPlanMeta(id)
       const nextCached = currentPlans.filter((p) => p.id !== id)
       savePlansCache(nextCached)
 
@@ -701,6 +878,7 @@ export const accessPlanService = {
         e.key === 'directgest_plans_updated_at' ||
         e.key === 'directgest_access_plans_v1' ||
         e.key === PUBLIC_PLANS_CACHE_KEY ||
+        e.key === PLAN_META_OVERLAY_STORAGE_KEY ||
         e.key === REMOVED_PLAN_IDS_STORAGE_KEY
       ) {
         void refresh()
