@@ -75,7 +75,7 @@ export default async function handler(req: any, res: any) {
     const accessToken = (orgMpSettings.access_token as string).trim()
     const baseWebhookUrl =
       (orgMpSettings.notification_url as string)?.trim() ||
-      'https://controlesoft.vercel.app/api/mercadopago/marketplace-webhook'
+      'https://directgest.vercel.app/api/mercadopago/marketplace-webhook'
     const notificationUrl = baseWebhookUrl.includes('?')
       ? `${baseWebhookUrl}&orgId=${encodeURIComponent(organizationId)}`
       : `${baseWebhookUrl}?orgId=${encodeURIComponent(organizationId)}`
@@ -162,7 +162,7 @@ export default async function handler(req: any, res: any) {
     const lastName = nameParts.slice(1).join(' ') || 'Comprador'
     const cleanDoc = (payer?.document || order.customer_document || '').replace(/[^0-9A-Za-z]/g, '')
     const docType = cleanDoc.length > 11 ? 'CNPJ' : 'CPF'
-    const payerEmail = (payer?.email || order.customer_email || 'comprador@orcafacil.com.br').trim()
+    const payerEmail = (payer?.email || order.customer_email || 'comprador@directgest.com.br').trim()
 
     const postalCode = (payer?.postalCode || order.customer_postal_code || '01001000').replace(/\D/g, '') || '01001000'
     const streetName = (payer?.street || order.customer_street || order.customer_address || 'Rua Principal').trim() || 'Rua Principal'
@@ -186,7 +186,7 @@ export default async function handler(req: any, res: any) {
         organization_id: organizationId,
         order_id: order.id,
         order_number: order.order_number,
-        source: 'orcafacil_marketplace',
+        source: 'directgest_marketplace',
       },
       payer: {
         email: payerEmail,

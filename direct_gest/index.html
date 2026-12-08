@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/directgest-mark.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F5820D" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <title>Direct Gest | Sistema de Gestão, PDV e Estoque Online</title>
+    <meta
+      name="description"
+      content="Direct Gest — Sistema de Gestão em nuvem para pequenas e médias empresas. Controle financeiro, caixa, estoque, PDV, dashboard gerencial e relatórios estratégicos em uma única plataforma."
+    />
+    <meta
+      name="keywords"
+      content="direct gest, sistema de gestão, gestão comercial, sistema pdv, sistema para empresa, controle de estoque, erp online, frente de caixa, emissão fiscal"
+    />
+    <link rel="canonical" href="https://directgest.vercel.app/" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Direct Gest — Sistema de Gestão" />
+    <meta property="og:url" content="https://directgest.vercel.app/" />
+    <meta property="og:title" content="Direct Gest | Sistema de Gestão, PDV e Estoque Online" />
+    <meta
+      property="og:description"
+      content="Direct Gest — Sistema de Gestão em nuvem com controle financeiro, estoque, PDV, ordens de serviço e relatórios gerenciais."
+    />
+    <meta property="og:image" content="https://directgest.vercel.app/directgest-logo-full.jpg" />
+    <meta property="og:image:alt" content="Direct Gest — Sistema de Gestão" />
+
+    <!-- Twitter Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Direct Gest | Sistema de Gestão, PDV e Estoque Online" />
+    <meta
+      name="twitter:description"
+      content="Direct Gest — Sistema de Gestão em nuvem com financeiro, caixa, estoque, vendas e dashboard gerencial."
+    />
+    <meta name="twitter:image" content="https://directgest.vercel.app/directgest-logo-full.jpg" />
+
+    <!-- Dados Estruturados: SoftwareApplication -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Direct Gest — Sistema de Gestão",
+        "url": "https://directgest.vercel.app/",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web",
+        "description": "Direct Gest — Sistema de Gestão em nuvem para pequenas e médias empresas com frente de caixa PDV, controle de estoque, leitor de código de barras, financeiro, ordens de serviço e emissão fiscal.",
+        "featureList": [
+          "PDV (Frente de Caixa)",
+          "Controle de Estoque",
+          "Leitor de Código de Barras e Balança",
+          "Financeiro e Fluxo de Caixa",
+          "Emissão Fiscal (NF-e e NFC-e)",
+          "Ordens de Serviço e Orçamentos Online"
+        ],
+        "offers": [
+          {
+            "@type": "Offer",
+            "name": "Plano Básico",
+            "price": "99.90",
+            "priceCurrency": "BRL",
+            "availability": "https://schema.org/InStock",
+            "url": "https://directgest.vercel.app/planos"
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Básico + PDV sem NF-e",
+            "price": "129.90",
+            "priceCurrency": "BRL",
+            "availability": "https://schema.org/InStock",
+            "url": "https://directgest.vercel.app/planos"
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Completo sem emissão de NF-e e NFC-e",
+            "price": "159.90",
+            "priceCurrency": "BRL",
+            "availability": "https://schema.org/InStock",
+            "url": "https://directgest.vercel.app/planos"
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Completo com emissão de NF-e e NFC-e",
+            "price": "199.90",
+            "priceCurrency": "BRL",
+            "availability": "https://schema.org/InStock",
+            "url": "https://directgest.vercel.app/planos"
+          }
+        ]
+      }
+    </script>
+
+    <!-- Dados Estruturados: FAQPage -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "O sistema Direct Gest funciona 100% online na nuvem?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sim. O Direct Gest — Sistema de Gestão funciona 100% online na nuvem direto no navegador de computadores, notebooks, tablets e celulares, sem precisar instalar programas pesados ou manter servidor local."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "O PDV integra com leitor de código de barras, balança e impressora térmica?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sim. A frente de caixa (PDV) é compatível com leitores de código de barras USB/sem fio, balanças de checkout e impressão de comprovantes em impressoras térmicas não fiscais (58mm/80mm) ou folha A4."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Como funciona o controle de estoque e a entrada de notas fiscais?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cada venda no PDV ou pedido dá baixa automática no saldo dos produtos. Você também pode importar XML de NF-e para dar entrada no estoque, definir estoque mínimo, acompanhar validade dos produtos e controlar margens de lucro."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Como funciona o teste grátis de 1 mês e os planos mensais para empresas?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ao cadastrar sua empresa, você ganha 30 dias corridos de teste grátis nos módulos do plano escolhido sem cobrança no primeiro mês. Após o período gratuito, a assinatura mensal pode ser paga via PIX ou Boleto diretamente no sistema."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Posso controlar as permissões de acesso de cada funcionário?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sim. O administrador da empresa define exatamente quais módulos e funções cada colaborador pode acessar, além de contar com 3 níveis de permissão específicos para o controle de estoque."
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body style="margin: 0; background: #0F294A;">
+    <div id="root">
+      <div id="brand-preloader" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at top,#1B4272 0%,#0F294A 70%);color:#fff;font-family:system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;z-index:99999;user-select:none;">
+        <div style="position:relative;display:flex;align-items:center;justify-content:center;width:96px;height:96px;margin-bottom:20px;">
+          <div style="position:absolute;inset:0;border:3px solid rgba(245,130,13,0.25);border-top-color:#F5820D;border-right-color:#FFFFFF;border-radius:50%;animation:cs-spin 1s linear infinite;"></div>
+          <div style="position:relative;width:58px;height:58px;background:#ffffff;border-radius:16px;display:flex;align-items:center;justify-content:center;padding:5px;box-shadow:0 10px 28px rgba(15,41,74,0.4);">
+            <img src="/directgest-mark.png" alt="Direct Gest" style="width:100%;height:100%;object-fit:contain;" />
+          </div>
+        </div>
+        <div style="font-size:20px;letter-spacing:-0.01em;color:#ffffff;margin-bottom:2px;"><strong style="font-weight:800;">Direct</strong> <strong style="font-weight:800;color:#FBB03B;">Gest</strong></div>
+        <div style="font-size:10px;font-weight:600;letter-spacing:0.28em;text-transform:uppercase;color:#CBD5E1;margin-bottom:6px;">Sistema de Gestão</div>
+        <div style="font-size:12px;color:#94A3B8;animation:cs-pulse 1.5s ease-in-out infinite;">Carregando sistema...</div>
+      </div>
+      <style>
+        @keyframes cs-spin { to { transform: rotate(360deg); } }
+        @keyframes cs-pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+      </style>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

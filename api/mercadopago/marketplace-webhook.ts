@@ -1,5 +1,5 @@
 // Webhook Oficial do Mercado Pago para o Marketplace (Multi-tenant por Empresa)
-// URL: https://controlesoft.vercel.app/api/mercadopago/marketplace-webhook
+// URL: https://directgest.vercel.app/api/mercadopago/marketplace-webhook
 //
 // Responsabilidades:
 // 1. Identificar a transação e a empresa responsável

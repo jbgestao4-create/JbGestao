@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Allow: /planos
+Allow: /modulos
+Allow: /cadastrar-empresa
+Allow: /politica-de-privacidade
+
+Disallow: /dashboard
+Disallow: /app
+Disallow: /admin
+Disallow: /login
+Disallow: /cash
+Disallow: /settings
+Disallow: /orcafacil
+
+Sitemap: https://directgest.vercel.app/sitemap.xml

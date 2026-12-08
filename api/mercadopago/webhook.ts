@@ -1,5 +1,5 @@
 // Webhook Oficial do Mercado Pago para Confirmação Automática de Pagamentos PIX
-// URL de Produção Vercel: https://controlesoft.vercel.app/api/mercadopago/webhook
+// URL de Produção Vercel: https://directgest.vercel.app/api/mercadopago/webhook
 
 export default async function handler(req: any, res: any) {
   // CORS & Métodos permitidos
@@ -129,7 +129,7 @@ export default async function handler(req: any, res: any) {
 
     return res.status(200).json({
       success: true,
-      server: 'https://controlesoft.vercel.app',
+      server: 'https://directgest.vercel.app',
       mp_payment_id: mpPaymentId,
       status: paymentStatus,
       liberado: paymentStatus === 'approved',

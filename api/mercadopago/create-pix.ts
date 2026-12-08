@@ -76,15 +76,15 @@ export default async function handler(req: any, res: any) {
     const formattedAmount = Number(Number(amount).toFixed(2))
     const nameParts = (payerName || 'Cliente').trim().split(/\s+/)
     const firstName = nameParts[0] || 'Cliente'
-    const lastName = nameParts.slice(1).join(' ') || 'JB'
+    const lastName = nameParts.slice(1).join(' ') || 'Direct Gest'
     const cleanDoc = (payerDocument || '').replace(/\D/g, '')
 
     const mpPayload: any = {
       transaction_amount: formattedAmount,
-      description: description || `Licença JB Gestão - ${accessPlanName || 'Plano de Acesso'}`,
+      description: description || `Licença Direct Gest - ${accessPlanName || 'Plano de Acesso'}`,
       payment_method_id: 'pix',
       payer: {
-        email: payerEmail || 'cliente@jbsoftware.com.br',
+        email: payerEmail || 'cliente@directgest.com.br',
         first_name: firstName,
         last_name: lastName,
         ...(cleanDoc
