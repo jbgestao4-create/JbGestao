@@ -243,7 +243,7 @@ export function DeveloperSettingsPage() {
       badge: siteVisitsToday !== null ? `${siteVisitsToday} acessos hoje` : 'Estatísticas',
       badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-semibold',
       description:
-        'Acompanhe e calcule todos os acessos de endereços IP no site directgest.vercel.app, tanto diários quanto mensais, páginas mais visitadas e fluxo em tempo real.',
+        'Acompanhe e calcule todos os acessos de endereços IP no site directgest.com.br, tanto diários quanto mensais, páginas mais visitadas e fluxo em tempo real.',
       actionText: 'Ver Métricas de Acessos',
       path: '/admin/site-access',
       icon: Activity,
@@ -310,7 +310,7 @@ export function DeveloperSettingsPage() {
               type="button"
               onClick={() => void navigate('/admin/site-access')}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 border border-blue-200/80 dark:border-blue-800 rounded-lg transition shadow-xs cursor-pointer"
-              title="Calcular e visualizar acessos diários e mensais por IP no site directgest.vercel.app"
+              title="Calcular e visualizar acessos diários e mensais por IP no site directgest.com.br"
             >
               <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <span>Acessos ao Site (Diário / Mensal)</span>

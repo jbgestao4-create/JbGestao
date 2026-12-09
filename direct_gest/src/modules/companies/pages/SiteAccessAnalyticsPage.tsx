@@ -73,7 +73,7 @@ export function SiteAccessAnalyticsPage() {
                 </span>
               </div>
               <p className="mt-1 text-sm text-gray-500 dark:text-slate-400 max-w-3xl">
-                Acompanhe em tempo real o fluxo de visitantes, acessos diários e mensais por endereços IP únicos no site <strong>https://directgest.vercel.app/</strong>.
+                Acompanhe em tempo real o fluxo de visitantes, acessos diários e mensais por endereços IP únicos no site <strong>https://directgest.com.br</strong>.
               </p>
             </div>
           </div>
@@ -297,12 +297,12 @@ export function SiteAccessAnalyticsPage() {
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/70 dark:bg-slate-800/40">
                 <span className="text-slate-500 block">URL de Monitoramento:</span>
                 <a
-                  href="https://directgest.vercel.app/"
+                  href="https://directgest.com.br/"
                   target="_blank"
                   rel="noreferrer"
                   className="font-bold text-blue-600 dark:text-blue-400 hover:underline break-all"
                 >
-                  https://directgest.vercel.app/
+                  https://directgest.com.br/
                 </a>
               </div>
 

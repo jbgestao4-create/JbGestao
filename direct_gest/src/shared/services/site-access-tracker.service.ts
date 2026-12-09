@@ -27,7 +27,17 @@ export interface SiteAccessStats {
 const LOCAL_STORAGE_LAST_TRACK = 'cs_last_site_visit_track'
 const LOCAL_STORAGE_CACHE = 'cs_cached_site_access_logs'
 
-async function resolvePublicIp(): Promise<string> {
+export const MONITORED_SITE_DOMAINS = [
+  'directgest.com.br',
+  'www.directgest.com.br',
+] as const
+
+function isMonitoredHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase()
+  return (MONITORED_SITE_DOMAINS as readonly string[]).includes(normalized)
+}
+
+async function resolvePublicIp(): Promise<string | null> {
   try {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 2500)
@@ -37,7 +47,7 @@ async function resolvePublicIp(): Promise<string> {
     clearTimeout(timeout)
     if (res.ok) {
       const json = (await res.json()) as { ip?: string }
-      if (json?.ip) return json.ip
+      if (json?.ip) return json.ip.trim()
     }
   } catch {
     // Fallback secundário
@@ -45,21 +55,23 @@ async function resolvePublicIp(): Promise<string> {
       const res = await fetch('https://ipapi.co/json/')
       if (res.ok) {
         const json = (await res.json()) as { ip?: string }
-        if (json?.ip) return json.ip
+        if (json?.ip) return json.ip.trim()
       }
     } catch {
       // Ignora erro
     }
   }
-  return 'Visitante Online'
+  return null
 }
 
 export const siteAccessTrackerService = {
   /**
-   * Registra a visita atual caso ainda não tenha sido registrada nos últimos 30 segundos
+   * Registra a visita atual apenas nos domínios monitorados (directgest.com.br / directgest.online)
+   * e somente uma vez por endereço IP único (garantido no banco via UNIQUE INDEX em ip_address).
    */
   async trackCurrentVisit(path: string = window.location.pathname): Promise<void> {
     if (typeof window === 'undefined') return
+    if (!isMonitoredHost(window.location.hostname)) return
 
     // Bloqueio preventivo (Guia ANPD): só coleta analytics se houver consentimento explícito
     try {
@@ -78,59 +90,33 @@ export const siteAccessTrackerService = {
       const lastTrackStr = sessionStorage.getItem(LOCAL_STORAGE_LAST_TRACK)
       if (lastTrackStr) {
         const lastTrack = parseInt(lastTrackStr, 10)
-        // Evita flood se recarregar a mesma página em menos de 20s
-        if (now - lastTrack < 20000) {
+        // Evita chamadas redundantes na mesma sessão
+        if (now - lastTrack < 60000) {
           return
         }
       }
-      sessionStorage.setItem(LOCAL_STORAGE_LAST_TRACK, String(now))
 
       const ip = await resolvePublicIp()
+      if (!ip) return
+
+      sessionStorage.setItem(LOCAL_STORAGE_LAST_TRACK, String(now))
+
       const userAgent = navigator.userAgent || ''
       const referrer = document.referrer || ''
       const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent)
 
-      const logItem: SiteAccessLog = {
-        id: `local_${now}_${Math.random().toString(36).substring(2, 7)}`,
-        ip_address: ip,
-        path: path || '/',
-        user_agent: userAgent,
-        referrer,
-        is_mobile: isMobile,
-        created_at: new Date(now).toISOString(),
-      }
+      // Registra via RPC (com ON CONFLICT (ip_address) DO NOTHING)
+      const { error: rpcError } = await supabase.rpc('record_site_visit', {
+        p_ip: ip,
+        p_path: path || '/',
+        p_user_agent: userAgent,
+        p_referrer: referrer,
+        p_is_mobile: isMobile,
+      })
 
-      // Salva localmente em cache para garantia e redundância imediata
-      this.saveLocalLog(logItem)
-
-      // 1. Tenta RPC
-      try {
-        const { error: rpcError } = await supabase.rpc('record_site_visit', {
-          p_ip: ip,
-          p_path: path || '/',
-          p_user_agent: userAgent,
-          p_referrer: referrer,
-          p_is_mobile: isMobile,
-        })
-        if (!rpcError) return
-      } catch {
-        // Ignora e segue para fallback
-      }
-
-      // 2. Fallback direto no insert da tabela
-      try {
-        await supabase.from('site_access_logs').insert([
-          {
-            ip_address: ip,
-            path: path || '/',
-            user_agent: userAgent,
-            referrer,
-            is_mobile: isMobile,
-          },
-        ])
-      } catch (insertErr) {
-        logger.warn('Aviso: insert em site_access_logs indisponível no momento.', {
-          error: insertErr instanceof Error ? insertErr.message : String(insertErr),
+      if (rpcError) {
+        logger.warn('Aviso: record_site_visit indisponível no momento.', {
+          error: rpcError.message,
         })
       }
     } catch (e) {
@@ -188,13 +174,14 @@ export const siteAccessTrackerService = {
       })
     }
 
-    // Mescla com logs locais para dados em tempo real
-    const localLogs = this.getLocalLogs()
-    const mergedMap = new Map<string, SiteAccessLog>()
-    localLogs.forEach((l) => mergedMap.set(l.id, l))
-    logs.forEach((l) => mergedMap.set(l.id, l))
+    // Limpa cache local legado para não exibir acessos antigos após reset
+    try {
+      localStorage.removeItem(LOCAL_STORAGE_CACHE)
+    } catch {
+      // ignore
+    }
 
-    const allLogs = Array.from(mergedMap.values()).sort(
+    const allLogs = [...logs].sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     )
 
