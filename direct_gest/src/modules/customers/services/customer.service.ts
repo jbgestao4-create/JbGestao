@@ -54,6 +54,10 @@ function getCustomerCreateErrorMessage(error: { code?: string; message?: string 
     return error.message
   }
 
+  if (error?.code === '23505') {
+    return 'Já existe um cliente cadastrado com este documento nesta organização.'
+  }
+
   if (error?.code === '23514') {
     return error.message || 'Documento inválido. Os dígitos verificadores não conferem.'
   }
@@ -252,6 +256,13 @@ export const customerService = {
     params: UpdateCustomerParams & { expectedVersion?: number },
   ): Promise<ServiceResult<void>> {
     try {
+      if (params.name !== undefined && params.name.trim().length < 2) {
+        return {
+          success: false,
+          error: 'O nome do cliente é obrigatório (mínimo de 2 caracteres).',
+        }
+      }
+
       let cleanDocument: string | null | undefined = undefined
       if (params.document !== undefined) {
         if (params.document === null || params.document.trim() === '') {
@@ -313,7 +324,7 @@ export const customerService = {
 
         if (error) {
           logger.error('Erro ao atualizar cliente', error)
-          return { success: false, error: 'Falha ao salvar alterações do cliente.' }
+          return { success: false, error: getCustomerCreateErrorMessage(error) }
         }
         if (!data) {
           return {
@@ -325,7 +336,7 @@ export const customerService = {
         const { error } = await updateQuery
         if (error) {
           logger.error('Erro ao atualizar cliente', error)
-          return { success: false, error: 'Falha ao salvar alterações do cliente.' }
+          return { success: false, error: getCustomerCreateErrorMessage(error) }
         }
       }
 

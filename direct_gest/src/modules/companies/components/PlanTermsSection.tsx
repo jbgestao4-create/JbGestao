@@ -97,7 +97,7 @@ export function PlanTermsSection({ onOpenManagePlans }: PlanTermsSectionProps = 
   }, [selectedPlanId, termsByPlan])
 
   // Objeto do plano atualmente selecionado
-  const currentPlan = useMemo(() => {
+  const currentPlan = useMemo<AccessPlan>(() => {
     if (selectedPlanId === 'default') {
       return {
         id: 'default',
@@ -105,10 +105,13 @@ export function PlanTermsSection({ onOpenManagePlans }: PlanTermsSectionProps = 
         description: 'Termos e Condições Gerais aplicados a planos não personalizados ou como base geral da plataforma.',
         monthlyPrice: 0,
         modules: [],
+        hasFreeTrial: false,
+        freeTrialDays: 0,
+        isMostPopular: false,
         isActive: true,
         isSystem: true,
         isLocked: false,
-      } as AccessPlan
+      }
     }
     return (
       availablePlans.find((p) => p.id === selectedPlanId) ||
@@ -118,6 +121,9 @@ export function PlanTermsSection({ onOpenManagePlans }: PlanTermsSectionProps = 
         description: 'Plano cadastrado no sistema',
         monthlyPrice: 0,
         modules: [],
+        hasFreeTrial: false,
+        freeTrialDays: 0,
+        isMostPopular: false,
         isActive: true,
         isSystem: false,
         isLocked: false,

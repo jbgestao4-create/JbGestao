@@ -47,8 +47,9 @@ import { CashClosureModal } from '../components/CashClosureModal';
 import { ManualMovementModal } from '../components/ManualMovementModal';
 import { BoletoFormModal } from '../components/BoletoFormModal';
 import { PayBillModal } from '../components/PayBillModal';
+import { CashPaymentMethodsReportTab } from '../components/CashPaymentMethodsReportTab';
 
-type ActiveTab = 'session' | 'bills' | 'history';
+type ActiveTab = 'session' | 'bills' | 'history' | 'payment-report';
 
 export function CashManagementPage() {
   const { currentOrganization } = useOrganization();
@@ -58,7 +59,7 @@ export function CashManagementPage() {
   // Tab state
   const currentTabParam = searchParams.get('tab') as ActiveTab | null;
   const [activeTab, setActiveTab] = useState<ActiveTab>(
-    currentTabParam && ['session', 'bills', 'history'].includes(currentTabParam)
+    currentTabParam && ['session', 'bills', 'history', 'payment-report'].includes(currentTabParam)
       ? currentTabParam
       : 'session'
   );
@@ -798,12 +799,60 @@ export function CashManagementPage() {
       .reduce((acc, o) => acc + o.total, 0);
   }, [marketplaceApprovedOrders]);
 
-  // 3. Cartões (C/D): total massivo de cartões (crédito + débito)
-  const massiveCardsTotal = useMemo(() => {
-    return allOrgSales
-      .filter((s) => s.paymentMethod === 'credit_card' || s.paymentMethod === 'debit_card')
-      .reduce((acc, s) => acc + (parseFloat(s.total) || 0), 0);
+  // 3. Cartões (C/D): separa cartões já compensados (Saldo em Conta) dos que ainda aguardam compensação (Saldo Futuro)
+  const cardSalesBreakdown = useMemo(() => {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    let totalCards = 0;
+    let compensatedCards = 0;
+    let futureCards = 0;
+    let futureCount = 0;
+    let nextSettlementDate: Date | null = null;
+
+    for (const s of allOrgSales) {
+      if (s.paymentMethod !== 'credit_card' && s.paymentMethod !== 'debit_card') continue;
+      const grossAmount = parseFloat(s.total) || 0;
+      totalCards += grossAmount;
+
+      // O valor que efetivamente cai na conta bancária é o valor líquido após a taxa da maquininha
+      const parsedNet =
+        s.cardFee?.netAmount !== undefined && s.cardFee?.netAmount !== null && s.cardFee.netAmount !== ''
+          ? parseFloat(s.cardFee.netAmount)
+          : NaN;
+      const receivableAmount = Number.isFinite(parsedNet) ? parsedNet : grossAmount;
+
+      const settlementDays = Math.max(0, Number(s.cardFee?.settlementDays ?? 0) || 0);
+      if (settlementDays > 0 && s.createdAt) {
+        const saleDate = new Date(s.createdAt);
+        const settlementDate = new Date(
+          saleDate.getFullYear(),
+          saleDate.getMonth(),
+          saleDate.getDate() + settlementDays
+        );
+        if (settlementDate > todayStart) {
+          futureCards += receivableAmount;
+          futureCount += 1;
+          if (!nextSettlementDate || settlementDate < nextSettlementDate) {
+            nextSettlementDate = settlementDate;
+          }
+          continue;
+        }
+      }
+
+      compensatedCards += receivableAmount;
+    }
+
+    return {
+      totalCards,
+      compensatedCards,
+      futureCards,
+      futureCount,
+      nextSettlementDate,
+    };
   }, [allOrgSales]);
+
+  const massiveCardsTotal = cardSalesBreakdown.totalCards;
 
   // 4. Suprimentos da sessão
   const sessionTotalSupplies = activeSession
@@ -841,10 +890,10 @@ export function CashManagementPage() {
       .reduce((acc, m) => acc + (parseFloat(m.amount) || 0), 0);
   }, [allOrgMovements]);
 
-  // 6. Saldo em Conta: somando Pix Total (vendas + Marketplace), Cartões (C/D), Boletos Marketplace e Sangrias p/ Conta, descontando saídas da conta
+  // 6. Saldo em Conta: somando Pix Total (vendas + Marketplace), Cartões já compensados, Boletos Marketplace e Sangrias p/ Conta, descontando saídas da conta
   const massiveAccountBalance =
     massivePixTotal +
-    massiveCardsTotal +
+    cardSalesBreakdown.compensatedCards +
     marketplaceBoletoTotal +
     totalSangriasToAccount -
     totalAccountOutflows;
@@ -1069,11 +1118,33 @@ export function CashManagementPage() {
               {formatCurrency(massiveAccountBalance)}
             </p>
             <span className="text-[11px] text-indigo-600/80 dark:text-indigo-400/80">
-              Pix + Cartões + Sangrias p/ Conta
+              Pix + Cartões (líq.) + Sangrias p/ Conta
             </span>
             <p className="mt-1 text-[10px] leading-tight text-indigo-600/75 dark:text-indigo-400/75">
               Valor sem sincronização com banco.
             </p>
+            {cardSalesBreakdown.futureCards > 0 && (
+              <div className="mt-2.5 rounded-xl border border-amber-200/80 bg-amber-50/80 px-2.5 py-2 dark:border-amber-800/60 dark:bg-amber-950/30">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    Saldo Futuro
+                  </span>
+                  <span className="text-[10px] font-medium text-amber-700/80 dark:text-amber-400/80">
+                    {cardSalesBreakdown.futureCount}{' '}
+                    {cardSalesBreakdown.futureCount === 1 ? 'venda' : 'vendas'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-sm font-bold text-amber-800 dark:text-amber-200">
+                  {formatCurrency(cardSalesBreakdown.futureCards)}
+                </p>
+                <span className="block text-[10px] leading-tight text-amber-700/80 dark:text-amber-400/80">
+                  Aguardando compensação
+                  {cardSalesBreakdown.nextSettlementDate
+                    ? ` • próx. ${cardSalesBreakdown.nextSettlementDate.toLocaleDateString('pt-BR')}`
+                    : ''}
+                </span>
+              </div>
+            )}
           </CardContent>
         </Card>
         </div>
@@ -1129,6 +1200,18 @@ export function CashManagementPage() {
           >
             <History className="h-4 w-4" />
             Histórico de Caixas
+          </button>
+
+          <button
+            onClick={() => handleTabChange('payment-report')}
+            className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition ${
+              activeTab === 'payment-report'
+                ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
+                : 'border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-300'
+            }`}
+          >
+            <CreditCard className="h-4 w-4" />
+            Relatório por Forma de Pagamento
           </button>
         </nav>
       </div>
@@ -1859,6 +1942,15 @@ export function CashManagementPage() {
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {/* ABA 4: Relatório por Forma de Pagamento */}
+      {activeTab === 'payment-report' && (
+        <CashPaymentMethodsReportTab
+          allOrgSales={allOrgSales}
+          marketplaceApprovedOrders={marketplaceApprovedOrders}
+          organizationName={currentOrganization?.name}
+        />
       )}
 
       {/* MODAL: ABERTURA DE CAIXA */}

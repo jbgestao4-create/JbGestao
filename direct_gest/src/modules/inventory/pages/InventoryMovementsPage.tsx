@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SyntheticEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
 import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
@@ -129,6 +129,7 @@ export function InventoryMovementsPage() {
   const [supplierError, setSupplierError] = useState('')
   const [formError, setFormError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
 
   const [historySearch, setHistorySearch] = useState('')
   const [historyTypeFilter, setHistoryTypeFilter] = useState<string>('all')
@@ -146,7 +147,16 @@ export function InventoryMovementsPage() {
   const [updateRegisteredCost, setUpdateRegisteredCost] = useState(false)
   const [isUpdatingCost, setIsUpdatingCost] = useState(false)
   const [costUpdateMessage, setCostUpdateMessage] = useState('')
+  const [movementSuccessMessage, setMovementSuccessMessage] = useState('')
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
+
+  useEffect(() => {
+    if (!movementSuccessMessage) return
+    const timer = setTimeout(() => {
+      setMovementSuccessMessage('')
+    }, 5000)
+    return () => clearTimeout(timer)
+  }, [movementSuccessMessage])
 
   // Reseta a paginação ao mudar busca ou filtro
   useEffect(() => {
@@ -405,6 +415,7 @@ export function InventoryMovementsPage() {
 
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSubmittingRef.current) return
     if (!currentOrganization || !inventoryItemId || !activeItem) return
 
     if (!canMoveInventory) {
@@ -451,56 +462,61 @@ export function InventoryMovementsPage() {
       return
     }
 
+    isSubmittingRef.current = true
     setIsSaving(true)
     setFormError('')
     setCostUpdateMessage('')
+    setMovementSuccessMessage('')
 
-    if (updateRegisteredCost) {
-      const updatePricesResult = await inventoryService.updatePrices(
-        currentOrganization.id,
-        inventoryItemId,
-        { purchasePrice: unitPrice, salePrice },
-      )
-      if (!updatePricesResult.success) {
-        setFormError(updatePricesResult.error)
-        setIsSaving(false)
+    try {
+      if (updateRegisteredCost) {
+        const updatePricesResult = await inventoryService.updatePrices(
+          currentOrganization.id,
+          inventoryItemId,
+          { purchasePrice: unitPrice, salePrice },
+        )
+        if (!updatePricesResult.success) {
+          setFormError(updatePricesResult.error)
+          return
+        }
+      }
+
+      const defaultReason =
+        direction === 'in'
+          ? type === 'purchase'
+            ? 'Compra de mercadoria'
+            : type === 'return'
+              ? 'Devolução de mercadoria'
+              : 'Entrada no estoque'
+          : 'Saída de estoque'
+      const finalReason = reason.trim() || defaultReason
+
+      const result = await inventoryService.recordMovement(currentOrganization.id, inventoryItemId, {
+        type,
+        direction,
+        quantity,
+        reason: finalReason,
+        unitPrice,
+        documentReference,
+        supplierId: direction === 'in' ? supplierId : '',
+        movedAt: '',
+      })
+      if (!result.success) {
+        setFormError(result.error)
         return
       }
-    }
 
-    const defaultReason =
-      direction === 'in'
-        ? type === 'purchase'
-          ? 'Compra de mercadoria'
-          : type === 'return'
-            ? 'Devolução de mercadoria'
-            : 'Entrada no estoque'
-        : 'Saída de estoque'
-    const finalReason = reason.trim() || defaultReason
-
-    const result = await inventoryService.recordMovement(currentOrganization.id, inventoryItemId, {
-      type,
-      direction,
-      quantity,
-      reason: finalReason,
-      unitPrice,
-      documentReference,
-      supplierId: direction === 'in' ? supplierId : '',
-      movedAt: '',
-    })
-    if (!result.success) {
-      setFormError(result.error)
+      setQuantity('')
+      setReason('')
+      setDocumentReference('')
+      setSupplierId('')
+      setUpdateRegisteredCost(false)
+      setMovementSuccessMessage('Movimentação realizada com sucesso!')
+      await reloadItemData(currentOrganization.id, inventoryItemId)
+    } finally {
+      isSubmittingRef.current = false
       setIsSaving(false)
-      return
     }
-
-    setQuantity('')
-    setReason('')
-    setDocumentReference('')
-    setSupplierId('')
-    setUpdateRegisteredCost(false)
-    setIsSaving(false)
-    await reloadItemData(currentOrganization.id, inventoryItemId)
   }
 
   const visibleItems = currentOrganization ? items : []
@@ -774,6 +790,22 @@ export function InventoryMovementsPage() {
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+                    {movementSuccessMessage && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+                        <span className="flex items-center gap-2">
+                          <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                          {movementSuccessMessage}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMovementSuccessMessage('')}
+                          className="rounded p-0.5 text-emerald-600 hover:bg-emerald-100"
+                          aria-label="Fechar mensagem"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
                     {formError && (
                       <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                         {formError}

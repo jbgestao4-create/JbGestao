@@ -73,7 +73,8 @@ export function getPaidAmount(entry: CashEntry): number {
 
 export function getPendingAmount(entry: CashEntry): number {
   if (entry.canceledAt) return 0
-  return Math.max(0, Number(entry.amount) - getPaidAmount(entry))
+  const paidCents = entry.payments.reduce((total, payment) => total + amountInCents(payment.amount), 0)
+  return amountFromCents(Math.max(0, amountInCents(entry.amount) - paidCents))
 }
 
 export function getCashEntryStatus(entry: CashEntry, today = new Date()): CashStatus {

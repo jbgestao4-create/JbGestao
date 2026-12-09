@@ -378,15 +378,16 @@ export const fiscalInvoiceService = {
                 invoiceNumber:
                   parsedPdf.invoiceNumber && parsedPdf.invoiceNumber !== '0'
                     ? parsedPdf.invoiceNumber
-                    : payload.metadata.invoiceNumber || validation.invoiceNumber,
+                    : payload.metadata.invoiceNumber || validation.invoiceNumber || '',
                 series:
-                  parsedPdf.series || payload.metadata.series || validation.series,
+                  parsedPdf.series || payload.metadata.series || validation.series || '',
                 supplier: {
                   ...parsedPdf.supplier,
                   document:
                     parsedPdf.supplier.document ||
                     payload.metadata.supplierDocument ||
-                    validation.cnpj,
+                    validation.cnpj ||
+                    '',
                 },
               }
 

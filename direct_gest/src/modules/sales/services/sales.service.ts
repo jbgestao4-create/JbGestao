@@ -93,6 +93,8 @@ export interface SaleMetadata {
   originServiceOrderId?: string
   originServiceOrderNumber?: string
   cardFee?: SaleCardFeeMetadata
+  installments?: number
+  installmentAmount?: string
   idempotencyKey?: string
 }
 
@@ -129,6 +131,8 @@ export interface CreateSaleParams {
   originServiceOrderId?: string
   originServiceOrderNumber?: string
   cardFee?: SaleCardFeeMetadata
+  installments?: number
+  installmentAmount?: string
   idempotencyKey?: string
 }
 
@@ -156,6 +160,7 @@ export interface SaleListItem {
   originQuoteCreatorName?: string | null
   originServiceOrderId?: string | null
   originServiceOrderNumber?: string | null
+  cardFee?: SaleCardFeeMetadata | null
 }
 
 export interface SaleItemDetail {
@@ -202,6 +207,9 @@ export interface SaleDetail {
   isPdv: boolean
   items: SaleItemDetail[]
   fiscalInvoice?: FiscalInvoiceData
+  cardFee?: SaleCardFeeMetadata | null
+  installments?: number
+  installmentAmount?: string
 }
 
 /**
@@ -346,6 +354,7 @@ export const salesService = {
             originQuoteCreatorName: origin?.creator_name || metadata.originQuoteCreatorName || null,
             originServiceOrderId: metadata.originServiceOrderId || null,
             originServiceOrderNumber: metadata.originServiceOrderNumber || null,
+            cardFee: metadata.cardFee || null,
           }
         })
 
@@ -505,6 +514,9 @@ export const salesService = {
           updatedAt: quote.updated_at,
           isPdv: metadata.isPdv ?? quote.quote_number.startsWith('VND-'),
           fiscalInvoice: metadata.fiscalInvoice,
+          cardFee: metadata.cardFee || null,
+          installments: metadata.installments ?? metadata.cardFee?.installments,
+          installmentAmount: metadata.installmentAmount,
           items: mappedItems,
         },
       }
@@ -822,6 +834,8 @@ export const salesService = {
         originServiceOrderId: resolvedOriginServiceOrderId,
         originServiceOrderNumber: resolvedOriginServiceOrderNumber,
         cardFee: params.cardFee,
+        installments: params.installments ?? params.cardFee?.installments,
+        installmentAmount: params.installmentAmount,
       }
 
       const fullNotes = encodeSaleNotes(metadata, params.notes)

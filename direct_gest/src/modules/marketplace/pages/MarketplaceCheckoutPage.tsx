@@ -334,7 +334,7 @@ function CheckoutContent({
 
     if (!payRes.success) {
       // Libera a reserva imediatamente se não foi possível gerar a cobrança/tela do PIX
-      void marketplaceService.cancelCustomerOrder({
+      void marketplaceService.cancelCustomerPendingOrder({
         organizationId: storeInfo.id,
         orderId: order.id,
         customerName: customerOverrides.name,

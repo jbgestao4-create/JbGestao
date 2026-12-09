@@ -55,6 +55,7 @@ function makeItem(overrides: Partial<InventoryItem>): InventoryItem {
     purchaseUnit: null,
     purchaseUnitFactor: '1',
     imagePath: null,
+    availableInStore: false,
     suppliers: [],
     createdAt: '',
     updatedAt: '',

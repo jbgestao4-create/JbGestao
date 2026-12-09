@@ -2,6 +2,7 @@ import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
 import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import { runIdempotentOperation } from '@shared/lib/idempotency'
+import { emitAuditLog } from '@shared/services/audit-logger.service'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type {
   CashAccount,
@@ -269,6 +270,15 @@ export const cashService = {
         logger.error('Erro ao criar lançamento no caixa', error)
         return { success: false, error: getCashError(error) }
       }
+      void emitAuditLog({
+        empresaId: organizationId,
+        modulo: 'FINANCEIRO',
+        acao: 'CRIACAO',
+        descricao: `Lançamento financeiro (${params.direction === 'income' ? 'Receita' : 'Despesa'}): ${params.description.trim()} — R$ ${params.amount}`,
+        entidade: 'cash_entries',
+        entidadeId: data.id,
+        dadosNovos: { direction: params.direction, amount: params.amount, category: params.category.trim(), dueDate: params.dueDate || null },
+      })
       return { success: true, data: data.id }
     } catch (error) {
       logger.error('Exceção ao criar lançamento no caixa', error)
@@ -300,6 +310,15 @@ export const cashService = {
             return { success: false, error: getCashError(error) }
           }
           crossTabSync.publishDataChanged('cash', organizationId, 'paid', params.entryId)
+          void emitAuditLog({
+            empresaId: organizationId,
+            modulo: 'FINANCEIRO',
+            acao: 'EDICAO',
+            descricao: `Pagamento registrado no lançamento ${params.entryId} — R$ ${params.amount} (${params.paymentMethod})`,
+            entidade: 'cash_payments',
+            entidadeId: params.entryId,
+            dadosNovos: { amount: params.amount, paymentMethod: params.paymentMethod, paidAt: params.paidAt },
+          })
           return { success: true, data: undefined }
         } catch (error) {
           logger.error('Exceção ao registrar pagamento no caixa', error)
@@ -321,6 +340,14 @@ export const cashService = {
         return { success: false, error: getCashError(error) }
       }
       crossTabSync.publishDataChanged('cash', organizationId, 'canceled', entryId)
+      void emitAuditLog({
+        empresaId: organizationId,
+        modulo: 'FINANCEIRO',
+        acao: 'CANCELAMENTO',
+        descricao: `Lançamento financeiro cancelado (${entryId})`,
+        entidade: 'cash_entries',
+        entidadeId: entryId,
+      })
       return { success: true, data: undefined }
     } catch (error) {
       logger.error('Exceção ao cancelar lançamento do caixa', error)

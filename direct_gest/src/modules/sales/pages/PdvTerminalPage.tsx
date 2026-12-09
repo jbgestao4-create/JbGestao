@@ -1051,6 +1051,20 @@ export function PdvTerminalPage() {
         operatorName: session?.operatorName ?? undefined,
         sellerName: session?.operatorName || profile?.displayName || user?.email?.split('@')[0] || 'Operador',
         cardFee,
+        installments:
+          finalMethod === 'credit_card' && cardSelection?.modality === 'credit_installment'
+            ? cardSelection.installments
+            : undefined,
+        installmentAmount:
+          finalMethod === 'credit_card' &&
+          cardSelection?.modality === 'credit_installment' &&
+          cardSelection.installments >= 2
+            ? (
+                (cardSelection.simulation && cardSelection.passThroughMode === 'pass_to_customer'
+                  ? Number(cardSelection.simulation.chargedAmount)
+                  : Number(grandTotal)) / cardSelection.installments
+              ).toFixed(2)
+            : undefined,
       })
 
       if (res.success) {
@@ -2283,12 +2297,44 @@ export function PdvTerminalPage() {
             </div>
 
             {/* TOTAL DA VENDA */}
-            <div className="my-4 rounded-xl bg-slate-50 dark:bg-slate-950 p-4 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">Total a Receber:</span>
-              <span className="font-mono text-3xl font-black text-emerald-600 dark:text-emerald-400">
-                {formatCurrency(grandTotal)}
-              </span>
-            </div>
+            {(() => {
+              const isCardPayment =
+                (selectedPaymentMethod === 'credit_card' || selectedPaymentMethod === 'debit_card') &&
+                !showCardTypeSelection
+              const isInstallmentCredit =
+                isCardPayment &&
+                cardType === 'credit' &&
+                cardFeeSelection?.modality === 'credit_installment' &&
+                cardFeeSelection.installments >= 2
+              const effectiveTotal =
+                isCardPayment &&
+                cardFeeSelection?.simulation &&
+                cardFeeSelection.passThroughMode === 'pass_to_customer'
+                  ? Number(cardFeeSelection.simulation.chargedAmount)
+                  : Number(grandTotal)
+              const installmentValue = isInstallmentCredit
+                ? effectiveTotal / cardFeeSelection.installments
+                : 0
+
+              return (
+                <div className="my-4 rounded-xl bg-slate-50 dark:bg-slate-950 p-4 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">Total a Receber:</span>
+                    <span className="font-mono text-3xl font-black text-emerald-600 dark:text-emerald-400">
+                      {formatCurrency(effectiveTotal)}
+                    </span>
+                  </div>
+                  {isInstallmentCredit && effectiveTotal > 0 && (
+                    <div className="flex items-center justify-between rounded-lg border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/80 dark:bg-blue-950/30 px-3 py-1.5 text-xs">
+                      <span className="font-semibold text-blue-800 dark:text-blue-300">Parcelamento:</span>
+                      <span className="font-mono font-bold text-blue-900 dark:text-blue-200">
+                        {cardFeeSelection.installments}x de {formatCurrency(installmentValue)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {saleError && (
               <div className="mb-4 rounded-xl bg-rose-500/10 p-3 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-500/20 flex items-start gap-2">

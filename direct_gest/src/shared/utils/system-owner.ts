@@ -14,8 +14,8 @@ export const SYSTEM_OWNER_EMAILS = [
   'adm@adm.com',
   'admin@adm.com',
   'controlesoft@outlook.com',
-  'proprietario@jbsoftware.com.br',
-  'owner@jbsoftware.com.br',
+  'proprietario@directgest.com.br',
+  'owner@directgest.com.br',
   'bryan@administrador.com',
   'bryanmendes968@gmail.com',
 ]

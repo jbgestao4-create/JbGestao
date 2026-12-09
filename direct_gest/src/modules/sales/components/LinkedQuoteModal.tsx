@@ -15,14 +15,25 @@ interface LinkedQuoteModalProps {
 export function LinkedQuoteModal({ open, quote, organizationName, onClose }: LinkedQuoteModalProps) {
   if (!open || !quote) return null
 
-  const formattedDate = new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(quote.createdAt))
+  const parsedCreatedAt = new Date(quote.createdAt)
+  const formattedDate = Number.isNaN(parsedCreatedAt.getTime())
+    ? '—'
+    : new Intl.DateTimeFormat('pt-BR', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }).format(parsedCreatedAt)
 
-  const validUntilFormatted = quote.validUntil
-    ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(new Date(quote.validUntil))
-    : '—'
+  const formatValidUntil = (raw: string | null | undefined): string => {
+    if (!raw) return '—'
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim())
+    const parsed = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      : new Date(raw)
+    return Number.isNaN(parsed.getTime())
+      ? '—'
+      : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(parsed)
+  }
+  const validUntilFormatted = formatValidUntil(quote.validUntil)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-xs">

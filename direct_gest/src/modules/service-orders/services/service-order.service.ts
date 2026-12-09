@@ -514,20 +514,30 @@ export const serviceOrderService = {
         return { success: false, error: 'Informe o problema/defeito relatado.' }
       }
 
-      const computedItems: ServiceOrderItem[] = params.items.map((it) => ({
-        id: it.id || crypto.randomUUID(),
-        itemType: it.itemType,
-        inventoryItemId: it.inventoryItemId || null,
-        serviceId: it.serviceId || null,
-        description: it.description.trim(),
-        unit: it.unit || 'UN',
-        quantity: String(Number(it.quantity.replace(',', '.'))),
-        unitPrice: Number(it.unitPrice.replace(',', '.') || 0).toFixed(2),
-        total: calculateItemTotal(
-          String(Number(it.quantity.replace(',', '.'))),
-          Number(it.unitPrice.replace(',', '.') || 0).toFixed(2),
-        ),
-      }))
+      const computedItems: ServiceOrderItem[] = []
+      for (const it of params.items) {
+        const qtyNum = Number(String(it.quantity ?? '').replace(',', '.'))
+        const priceNum = Number(String(it.unitPrice ?? '0').replace(',', '.') || 0)
+        if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+          return { success: false, error: `Quantidade inválida para o item "${it.description}".` }
+        }
+        if (!Number.isFinite(priceNum) || priceNum < 0) {
+          return { success: false, error: `Valor unitário inválido para o item "${it.description}".` }
+        }
+        const qtyStr = String(qtyNum)
+        const priceStr = priceNum.toFixed(2)
+        computedItems.push({
+          id: it.id || crypto.randomUUID(),
+          itemType: it.itemType,
+          inventoryItemId: it.inventoryItemId || null,
+          serviceId: it.serviceId || null,
+          description: it.description.trim(),
+          unit: it.unit || 'UN',
+          quantity: qtyStr,
+          unitPrice: priceStr,
+          total: calculateItemTotal(qtyStr, priceStr),
+        })
+      }
 
       const productsSubtotal = calculateSubtotal(
         computedItems.filter((i) => i.itemType === 'product').map((i) => i.total),
@@ -536,7 +546,11 @@ export const serviceOrderService = {
         computedItems.filter((i) => i.itemType === 'service').map((i) => i.total),
       )
       const subtotal = calculateSubtotal(computedItems.map((i) => i.total))
-      const discount = Number((params.discount || '0').replace(',', '.')).toFixed(2)
+      const discountNum = Number(String(params.discount ?? '0').replace(',', '.') || 0)
+      if (!Number.isFinite(discountNum) || discountNum < 0) {
+        return { success: false, error: 'O desconto informado é inválido.' }
+      }
+      const discount = discountNum.toFixed(2)
       const total = calculateTotal(subtotal, discount)
       const nowIso = new Date().toISOString()
 
@@ -835,20 +849,30 @@ export const serviceOrderService = {
       }
       const existingOrder = existingOrderRes.data
 
-      const computedItems: ServiceOrderItem[] = params.items.map((it) => ({
-        id: it.id || crypto.randomUUID(),
-        itemType: it.itemType,
-        inventoryItemId: it.inventoryItemId || null,
-        serviceId: it.serviceId || null,
-        description: it.description.trim(),
-        unit: it.unit || 'UN',
-        quantity: String(Number(it.quantity.replace(',', '.'))),
-        unitPrice: Number(it.unitPrice.replace(',', '.') || 0).toFixed(2),
-        total: calculateItemTotal(
-          String(Number(it.quantity.replace(',', '.'))),
-          Number(it.unitPrice.replace(',', '.') || 0).toFixed(2),
-        ),
-      }))
+      const computedItems: ServiceOrderItem[] = []
+      for (const it of params.items) {
+        const qtyNum = Number(String(it.quantity ?? '').replace(',', '.'))
+        const priceNum = Number(String(it.unitPrice ?? '0').replace(',', '.') || 0)
+        if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+          return { success: false, error: `Quantidade inválida para o item "${it.description}".` }
+        }
+        if (!Number.isFinite(priceNum) || priceNum < 0) {
+          return { success: false, error: `Valor unitário inválido para o item "${it.description}".` }
+        }
+        const qtyStr = String(qtyNum)
+        const priceStr = priceNum.toFixed(2)
+        computedItems.push({
+          id: it.id || crypto.randomUUID(),
+          itemType: it.itemType,
+          inventoryItemId: it.inventoryItemId || null,
+          serviceId: it.serviceId || null,
+          description: it.description.trim(),
+          unit: it.unit || 'UN',
+          quantity: qtyStr,
+          unitPrice: priceStr,
+          total: calculateItemTotal(qtyStr, priceStr),
+        })
+      }
 
       const productsSubtotal = calculateSubtotal(
         computedItems.filter((i) => i.itemType === 'product').map((i) => i.total),
@@ -857,7 +881,11 @@ export const serviceOrderService = {
         computedItems.filter((i) => i.itemType === 'service').map((i) => i.total),
       )
       const subtotal = calculateSubtotal(computedItems.map((i) => i.total))
-      const discount = Number((params.discount || '0').replace(',', '.')).toFixed(2)
+      const discountNum = Number(String(params.discount ?? '0').replace(',', '.') || 0)
+      if (!Number.isFinite(discountNum) || discountNum < 0) {
+        return { success: false, error: 'O desconto informado é inválido.' }
+      }
+      const discount = discountNum.toFixed(2)
       const total = calculateTotal(subtotal, discount)
       const nowIso = new Date().toISOString()
 

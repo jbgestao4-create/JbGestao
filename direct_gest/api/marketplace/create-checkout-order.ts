@@ -128,20 +128,25 @@ export default async function handler(req: any, res: any) {
     let total = 0
     const orderItemsPayload: any[] = []
 
+    // Agrega quantidades por item para impedir bypass de estoque via IDs duplicados
+    const aggregatedItems = new Map<string, number>()
     for (const item of items) {
-      const qty = Number(item.quantity || 0)
-      if (qty <= 0) {
+      const qty = Number(item.quantity)
+      if (!item.inventoryItemId || !Number.isFinite(qty) || !Number.isInteger(qty) || qty <= 0) {
         return res.status(400).json({
           success: false,
-          error: 'A quantidade de cada produto deve ser maior que zero.',
+          error: 'A quantidade de cada produto deve ser um número inteiro maior que zero.',
         })
       }
+      aggregatedItems.set(item.inventoryItemId, (aggregatedItems.get(item.inventoryItemId) || 0) + qty)
+    }
 
-      const dbItem = invMap.get(item.inventoryItemId)
-      if (!dbItem) {
+    for (const [inventoryItemId, qty] of aggregatedItems.entries()) {
+      const dbItem = invMap.get(inventoryItemId)
+      if (!dbItem || dbItem.marketplace_published !== true) {
         return res.status(404).json({
           success: false,
-          error: 'Um dos produtos selecionados não foi encontrado.',
+          error: 'Um dos produtos selecionados não foi encontrado ou não está disponível na loja.',
         })
       }
 
@@ -239,8 +244,8 @@ export default async function handler(req: any, res: any) {
       })
     }
 
-    // 2e. Insere marketplace_order_items
-    await fetch(`${supabaseUrl}/rest/v1/marketplace_order_items`, {
+    // 2e. Insere marketplace_order_items (com rollback do pedido em caso de falha)
+    const itemsInsertRes = await fetch(`${supabaseUrl}/rest/v1/marketplace_order_items`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify(
@@ -251,6 +256,18 @@ export default async function handler(req: any, res: any) {
         })),
       ),
     })
+
+    if (!itemsInsertRes.ok) {
+      const errText = await itemsInsertRes.text().catch(() => '')
+      await fetch(
+        `${supabaseUrl}/rest/v1/marketplace_orders?id=eq.${encodeURIComponent(createdOrder.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+        { method: 'DELETE', headers: authHeaders },
+      ).catch(() => null)
+      return res.status(500).json({
+        success: false,
+        error: `Não foi possível registrar os itens do pedido (${itemsInsertRes.status}). ${errText}`.trim(),
+      })
+    }
 
     return res.status(200).json({
       success: true,

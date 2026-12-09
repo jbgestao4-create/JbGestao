@@ -63,9 +63,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const heartbeatConfirmedRef = useRef(false)
   const signOutRef = useRef(signOut)
-  signOutRef.current = signOut
   const navigateRef = useRef(navigate)
-  navigateRef.current = navigate
+
+  useEffect(() => {
+    signOutRef.current = signOut
+    navigateRef.current = navigate
+  }, [signOut, navigate])
 
   // Heartbeat de sessão ativa para manter presença online e controle de login simultâneo
   useEffect(() => {

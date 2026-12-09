@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { Select } from '@shared/components/ui/Select'
-import { Badge } from '@shared/components/ui/Badge'
-import { formatCurrency } from '@shared/utils/monetary'
 import {
-  CARD_BRAND_LABELS,
-  CARD_BRAND_OPTIONS,
-  PASS_THROUGH_MODE_LABELS,
   calculateCardFeeSimulation,
-  formatSettlementTerm,
   resolveApplicableCardFee,
   type CardBrand,
   type CardModality,
@@ -18,7 +12,6 @@ import {
   type FeePassThroughMode,
 } from '@modules/organizations/domain/card-fees'
 import { cardFeesService } from '@modules/organizations/services/card-fees.service'
-import { CardFeeFormulaHelpButton } from '@modules/organizations/components/CardFeeFormulaHelpButton'
 
 export interface CardFeeCheckoutSelection {
   operatorId: string | null
@@ -52,7 +45,7 @@ export function CardFeeCheckoutPanel({
   const [isLoading, setIsLoading] = useState(true)
 
   const [operatorId, setOperatorId] = useState('')
-  const [brand, setBrand] = useState<CardBrand>('visa')
+  const brand: CardBrand = 'all'
   const [modality, setModality] = useState<CardModality>(
     paymentMethod === 'debit_card' ? 'debit' : 'credit_cash',
   )
@@ -149,12 +142,11 @@ export function CardFeeCheckoutPanel({
     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-          Informações do Cartão e Taxa
+          Informações do Cartão
         </span>
-        <CardFeeFormulaHelpButton mode={passThroughMode} label="Como calculamos?" />
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2.5">
         <Select
           label="Operadora do Cartão"
           value={operatorId}
@@ -163,13 +155,6 @@ export function CardFeeCheckoutPanel({
             { value: '', label: operators.length ? 'Selecione...' : 'Nenhuma operadora ativa' },
             ...operators.map((op) => ({ value: op.id, label: op.name })),
           ]}
-        />
-
-        <Select
-          label="Bandeira"
-          value={brand}
-          onChange={(e) => setBrand(e.target.value as CardBrand)}
-          options={CARD_BRAND_OPTIONS}
         />
       </div>
 
@@ -248,78 +233,13 @@ export function CardFeeCheckoutPanel({
         )}
       </div>
 
-      {!operatorId ? (
+      {!operatorId && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             Nenhuma operadora ativa cadastrada. Você pode finalizar normalmente ou configurar em{' '}
             <strong>Configurações da Organização → Taxas de Cartão</strong>.
           </span>
-        </div>
-      ) : !simulation || !resolved ? (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            Não há taxa ativa vigente para {selectedOperator?.name} • {CARD_BRAND_LABELS[brand]} •{' '}
-            {modality === 'credit_installment' ? `${installments}x` : '1x'}. Você ainda pode
-            confirmar a venda sem cálculo automático.
-          </span>
-        </div>
-      ) : (
-        <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-gray-700 dark:text-slate-300">
-              {PASS_THROUGH_MODE_LABELS[passThroughMode]}
-            </span>
-            <Badge variant="info">
-              {resolved.usedFallbackAllBrands
-                ? 'Padrão: Todas as bandeiras'
-                : `Específica: ${CARD_BRAND_LABELS[resolved.fee.brand]}`}
-            </Badge>
-          </div>
-
-          <div className="space-y-1 text-xs">
-            <div className="flex justify-between">
-              <span className="text-gray-600 dark:text-slate-400">
-                {passThroughMode === 'pass_to_customer'
-                  ? 'Valor a cobrar do cliente (com repasse)'
-                  : 'Valor bruto da venda'}
-              </span>
-              <span className="font-bold text-gray-900 dark:text-white">
-                {formatCurrency(simulation.chargedAmount)}
-              </span>
-            </div>
-
-            {passThroughMode === 'pass_to_customer' && (
-              <div className="flex justify-between text-blue-600 dark:text-blue-400">
-                <span>Acréscimo repassado ao cliente</span>
-                <span className="font-semibold">
-                  + {formatCurrency(simulation.customerSurcharge)}
-                </span>
-              </div>
-            )}
-
-            <div className="flex justify-between">
-              <span className="text-gray-600 dark:text-slate-400">
-                Taxa ({simulation.percentageFee.replace('.', ',')}%)
-                {Number(simulation.fixedFeeAmount) > 0 &&
-                  ` + fixa ${formatCurrency(simulation.fixedFeeAmount)}`}
-              </span>
-              <span className="font-semibold text-red-600">
-                - {formatCurrency(simulation.totalFeeAmount)}
-              </span>
-            </div>
-
-            <div className="flex justify-between border-t border-gray-100 pt-1.5 dark:border-slate-800">
-              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                Valor líquido estimado (
-                {formatSettlementTerm(resolved.fee.settlementTerm, resolved.fee.settlementDays)})
-              </span>
-              <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                {formatCurrency(simulation.netAmount)}
-              </span>
-            </div>
-          </div>
         </div>
       )}
     </div>

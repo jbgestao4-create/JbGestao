@@ -66,10 +66,16 @@ export function generateQuotePdf(
   doc.setFont('helvetica', 'bold')
 
   const colWidth = contentWidth / 4
-  const dateStr = new Date(quote.createdAt).toLocaleDateString('pt-BR')
-  const validStr = quote.validUntil
-    ? new Date(quote.validUntil).toLocaleDateString('pt-BR')
-    : 'Não informada'
+  const formatSafeDate = (raw: string | null | undefined, fallback: string): string => {
+    if (!raw) return fallback
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim())
+    const parsed = dateOnlyMatch
+      ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+      : new Date(raw)
+    return Number.isNaN(parsed.getTime()) ? fallback : parsed.toLocaleDateString('pt-BR')
+  }
+  const dateStr = formatSafeDate(quote.createdAt, 'Não informada')
+  const validStr = formatSafeDate(quote.validUntil, 'Não informada')
 
   // Coluna 1: Emissão
   doc.text('DATA DE EMISSÃO', margin + 4, currentY + 6)

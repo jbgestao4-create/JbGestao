@@ -338,6 +338,7 @@ export function InventoryFormPage() {
   const [draftHydratedKey, setDraftHydratedKey] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
   const hasLoggedStorageError = useRef(false)
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
   const [isCreatingWarehouse, setIsCreatingWarehouse] = useState(false)
@@ -668,6 +669,7 @@ export function InventoryFormPage() {
 
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSubmittingRef.current) return
     if (!currentOrganization) {
       setFormError('Selecione uma organização antes de salvar o material.')
       return
@@ -799,6 +801,7 @@ export function InventoryFormPage() {
       return
     }
 
+    isSubmittingRef.current = true
     setIsSaving(true)
     setFormError('')
     setFieldErrors({})
@@ -874,6 +877,7 @@ export function InventoryFormPage() {
       logger.error('Falha inesperada ao salvar material do estoque', error)
       setFormError('Não foi possível salvar o material. Tente novamente.')
     } finally {
+      isSubmittingRef.current = false
       setIsSaving(false)
     }
   }

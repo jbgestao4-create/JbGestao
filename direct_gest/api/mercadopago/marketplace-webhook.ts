@@ -34,7 +34,9 @@ function verifyMercadoPagoSignature(params: {
 
     const manifest = `id:${dataId};request-id:${xRequestId || ''};ts:${ts};`
     const hmac = crypto.createHmac('sha256', webhookSecret.trim()).update(manifest).digest('hex')
-    return hmac === v1
+    const hmacBuf = Buffer.from(hmac, 'utf8')
+    const v1Buf = Buffer.from(v1, 'utf8')
+    return hmacBuf.length === v1Buf.length && crypto.timingSafeEqual(hmacBuf, v1Buf)
   } catch {
     return false
   }
@@ -213,8 +215,8 @@ export default async function handler(req: any, res: any) {
         }),
       })
 
-      return res.status(200).json({
-        received: true,
+      return res.status(502).json({
+        received: false,
         error: 'Não foi possível validar o pagamento na API do Mercado Pago.',
       })
     }
@@ -304,6 +306,17 @@ export default async function handler(req: any, res: any) {
       }),
     })
 
+    if (!rpcRes.ok) {
+      return res.status(500).json({
+        success: false,
+        mpPaymentId: Number(mpPaymentId),
+        status: mpPayment.status,
+        orderId: resolvedOrderId,
+        processed: false,
+        error: 'Falha ao processar atualização do pedido no banco de dados.',
+      })
+    }
+
     return res.status(200).json({
       success: true,
       mpPaymentId: Number(mpPaymentId),
@@ -313,8 +326,8 @@ export default async function handler(req: any, res: any) {
     })
   } catch (err: any) {
     console.error('Erro no webhook do Marketplace:', err)
-    return res.status(200).json({
-      received: true,
+    return res.status(500).json({
+      received: false,
       error: err.message || 'Erro interno no processamento do webhook.',
     })
   }

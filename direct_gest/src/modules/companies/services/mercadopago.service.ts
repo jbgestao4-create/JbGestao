@@ -90,27 +90,21 @@ export const mercadopagoService = {
     try {
       let res: any = null
 
-      // 1. Tenta rpc admin_get_mercadopago_settings (para admin logado)
+      // 1. Tenta rpc admin_get_mercadopago_settings (exclusiva para proprietário do sistema)
       const adminRes = await supabase.rpc('admin_get_mercadopago_settings')
       if (adminRes && !adminRes.error && adminRes.data) {
         res = adminRes.data
       } else {
-        // 2. Se falhar (ex: tela de login com usuário anônimo), chama server_get_mercadopago_settings liberada para anon
-        const serverRes = await supabase.rpc('server_get_mercadopago_settings')
-        if (serverRes && !serverRes.error && serverRes.data) {
-          res = serverRes.data
-        } else {
-          // 3. Fallback direto via SELECT caso a migration esteja recente
-          const fallback = await supabase
-            .from('mercadopago_settings')
-            .select('*')
-            .order('updated_at', { ascending: false })
-            .limit(1)
-            .maybeSingle()
+        // 2. Fallback direto via SELECT (protegido por RLS) caso a RPC não esteja disponível
+        const fallback = await supabase
+          .from('mercadopago_settings')
+          .select('*')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
 
-          if (fallback && !fallback.error && fallback.data) {
-            res = fallback.data
-          }
+        if (fallback && !fallback.error && fallback.data) {
+          res = fallback.data
         }
       }
 

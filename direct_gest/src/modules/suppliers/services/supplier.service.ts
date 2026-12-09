@@ -124,6 +124,12 @@ export const supplierService = {
 
   async create(organizationId: UUID, params: SupplierParams): Promise<ServiceResult<Supplier>> {
     try {
+      if (!params.name || params.name.trim().length < 2) {
+        return {
+          success: false,
+          error: 'O nome do fornecedor é obrigatório (mínimo de 2 caracteres).',
+        }
+      }
       let cleanDocument: string | null = null
       if (params.document && params.document.trim()) {
         const val = validateCnpj(params.document)
@@ -168,6 +174,12 @@ export const supplierService = {
     params: SupplierParams,
   ): Promise<ServiceResult<void>> {
     try {
+      if (!params.name || params.name.trim().length < 2) {
+        return {
+          success: false,
+          error: 'O nome do fornecedor é obrigatório (mínimo de 2 caracteres).',
+        }
+      }
       let cleanDocument: string | null = null
       if (params.document && params.document.trim()) {
         const val = validateCnpj(params.document)

@@ -552,9 +552,15 @@ export const marketplaceOrdersService = {
       }
 
       const apiBase = getApiBaseUrl()
+      const { data: sessionData } = await supabase.auth.getSession()
+      const accessToken = sessionData?.session?.access_token
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`
+      }
       const response = await fetch(`${apiBase}/api/mercadopago/marketplace-cancel-refund`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           organizationId: params.organizationId,
           orderId: params.orderId,

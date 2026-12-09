@@ -52,6 +52,7 @@ export function CustomerFormPage() {
   const [formError, setFormError] = useState('')
   const [loadedCustomerKey, setLoadedCustomerKey] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
   const postalLookupController = useRef<AbortController | null>(null)
   const customerKey =
     customerId && currentOrganization ? `${currentOrganization.id}:${customerId}` : null
@@ -218,6 +219,7 @@ export function CustomerFormPage() {
 
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSubmittingRef.current) return
     if (!currentOrganization) {
       setFormError('Selecione uma organização antes de cadastrar o cliente.')
       return
@@ -284,51 +286,56 @@ export function CustomerFormPage() {
       return
     }
 
+    isSubmittingRef.current = true
     setIsSaving(true)
     setFormError('')
-    const params = {
-      personType,
-      name: name.trim(),
-      document: cleanDocument,
-      phone: phone.trim(),
-      postalCode: skipPostalCode ? null : postalCode.replace(/\D/g, ''),
-      address: address.trim(),
-      addressNumber: addressNumber.trim(),
-      notes: notes.trim(),
-    }
-    if (isEditing) {
-      const result = await customerService.update(currentOrganization.id, customerId, params)
-      if (result.success) {
-        void navigate('/orcafacil/customers/search')
-      } else {
-        setFormError(result.error)
-        if (result.error.includes('CPF') || result.error.includes('CNPJ')) {
-          setDocumentError(result.error)
-          setDocumentSuccess('')
-        }
+    try {
+      const params = {
+        personType,
+        name: name.trim(),
+        document: cleanDocument,
+        phone: phone.trim(),
+        postalCode: skipPostalCode ? null : postalCode.replace(/\D/g, ''),
+        address: address.trim(),
+        addressNumber: addressNumber.trim(),
+        notes: notes.trim(),
       }
-    } else {
-      const result = await customerService.create(currentOrganization.id, params)
-      if (result.success) {
-        if (quoteReturnPath && returnState?.quoteDraft) {
-          void navigate(quoteReturnPath, {
-            state: {
-              quoteDraft: returnState.quoteDraft,
-              createdCustomerId: result.data.id,
-            },
-          })
-        } else {
+      if (isEditing) {
+        const result = await customerService.update(currentOrganization.id, customerId, params)
+        if (result.success) {
           void navigate('/orcafacil/customers/search')
+        } else {
+          setFormError(result.error)
+          if (result.error.includes('CPF') || result.error.includes('CNPJ')) {
+            setDocumentError(result.error)
+            setDocumentSuccess('')
+          }
         }
       } else {
-        setFormError(result.error)
-        if (result.error.includes('CPF') || result.error.includes('CNPJ')) {
-          setDocumentError(result.error)
-          setDocumentSuccess('')
+        const result = await customerService.create(currentOrganization.id, params)
+        if (result.success) {
+          if (quoteReturnPath && returnState?.quoteDraft) {
+            void navigate(quoteReturnPath, {
+              state: {
+                quoteDraft: returnState.quoteDraft,
+                createdCustomerId: result.data.id,
+              },
+            })
+          } else {
+            void navigate('/orcafacil/customers/search')
+          }
+        } else {
+          setFormError(result.error)
+          if (result.error.includes('CPF') || result.error.includes('CNPJ')) {
+            setDocumentError(result.error)
+            setDocumentSuccess('')
+          }
         }
       }
+    } finally {
+      isSubmittingRef.current = false
+      setIsSaving(false)
     }
-    setIsSaving(false)
   }
 
   if (isLoading) {

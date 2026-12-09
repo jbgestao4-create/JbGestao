@@ -53,8 +53,24 @@ function buildSaleReceiptWhatsAppMessage(
   if (Number(sale.discount) > 0) {
     lines.push(`Desconto: - ${formatCurrency(sale.discount)}`)
   }
-  lines.push(`*TOTAL PAGO: ${formatCurrency(sale.total)}*`)
+  const effectiveTotal =
+    sale.cardFee?.feePassThroughMode === 'pass_to_customer' && sale.cardFee.chargedAmount
+      ? Number(sale.cardFee.chargedAmount)
+      : Number(sale.total)
+  const installmentCount =
+    sale.paymentMethod === 'credit_card'
+      ? (sale.installments ?? sale.cardFee?.installments ?? 1)
+      : 1
+  const installmentValue =
+    installmentCount >= 2
+      ? (sale.installmentAmount ? Number(sale.installmentAmount) : effectiveTotal / installmentCount)
+      : 0
+
+  lines.push(`*TOTAL PAGO: ${formatCurrency(effectiveTotal)}*`)
   lines.push(`*Forma de Pagamento:* ${PAYMENT_METHOD_LABELS[sale.paymentMethod]}`)
+  if (installmentCount >= 2 && installmentValue > 0) {
+    lines.push(`*Parcelamento:* ${installmentCount}x de ${formatCurrency(installmentValue)}`)
+  }
 
   if (sale.fiscalInvoice) {
     lines.push('--------------------------------')
@@ -236,14 +252,15 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
 
             {/* Tabela de Itens */}
             <div className="border-b border-gray-200 pb-3">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 font-bold text-[10px] border-b border-gray-200 pb-1 mb-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-2 font-bold text-[10px] border-b border-gray-200 pb-1 mb-1">
                 <span>ITEM</span>
-                <span className="text-right">QTD X VL</span>
-                <span className="min-w-[4.5rem] text-right">TOTAL</span>
+                <span className="text-right whitespace-nowrap">VALOR UNIT</span>
+                <span className="min-w-[2rem] text-center whitespace-nowrap">QTD</span>
+                <span className="min-w-[4.5rem] text-right whitespace-nowrap">TOTAL</span>
               </div>
               <div className="space-y-1.5 text-[11px]">
                 {sale.items.map((it, idx) => (
-                  <div key={it.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2">
+                  <div key={it.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-start gap-2">
                     <div className="min-w-0 truncate">
                       <span className="text-gray-400 mr-1">{idx + 1}.</span>
                       <span className="font-medium text-gray-900">{it.description}</span>
@@ -254,7 +271,10 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
                       )}
                     </div>
                     <div className="whitespace-nowrap text-right text-gray-600">
-                      {it.quantity} {it.unit} x {formatCurrency(it.unitPrice)}
+                      {formatCurrency(it.unitPrice)}
+                    </div>
+                    <div className="min-w-[2rem] whitespace-nowrap text-center text-gray-700">
+                      {it.quantity}
                     </div>
                     <div className="min-w-[4.5rem] whitespace-nowrap text-right font-semibold text-gray-900">
                       {formatCurrency(it.total)}
@@ -288,16 +308,43 @@ export function SaleReceiptModal({ open, sale, onClose }: SaleReceiptModalProps)
                   <span>- {formatCurrency(sale.discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-gray-200 pt-1.5 text-sm font-bold text-gray-900">
-                <span>TOTAL PAGO:</span>
-                <span className="text-base text-blue-700">{formatCurrency(sale.total)}</span>
-              </div>
-              <div className="flex justify-between text-[11px] text-gray-500 pt-1">
-                <span>Forma de Pagamento:</span>
-                <span className="font-semibold text-gray-800">
-                  {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
-                </span>
-              </div>
+              {(() => {
+                const effectiveTotal =
+                  sale.cardFee?.feePassThroughMode === 'pass_to_customer' && sale.cardFee.chargedAmount
+                    ? Number(sale.cardFee.chargedAmount)
+                    : Number(sale.total)
+                const installmentCount =
+                  sale.paymentMethod === 'credit_card'
+                    ? (sale.installments ?? sale.cardFee?.installments ?? 1)
+                    : 1
+                const installmentValue =
+                  installmentCount >= 2
+                    ? (sale.installmentAmount ? Number(sale.installmentAmount) : effectiveTotal / installmentCount)
+                    : 0
+
+                return (
+                  <>
+                    <div className="flex justify-between border-t border-gray-200 pt-1.5 text-sm font-bold text-gray-900">
+                      <span>TOTAL PAGO:</span>
+                      <span className="text-base text-blue-700">{formatCurrency(effectiveTotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-gray-500 pt-1">
+                      <span>Forma de Pagamento:</span>
+                      <span className="font-semibold text-gray-800">
+                        {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
+                      </span>
+                    </div>
+                    {installmentCount >= 2 && installmentValue > 0 && (
+                      <div className="flex justify-between text-[11px] text-gray-600">
+                        <span>Parcelamento:</span>
+                        <span className="font-bold text-gray-900">
+                          {installmentCount}x de {formatCurrency(installmentValue)}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
             </div>
 
             {/* Seção Fiscal NFC-e (Se emitida) */}

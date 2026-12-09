@@ -197,9 +197,12 @@ export function formatSettlementTerm(settlementTerm: string, settlementDays: num
   }
 }
 
+export const ALL_INSTALLMENTS = 0
+
 export function formatInstallmentsLabel(modality: CardModality, installments: number): string {
   if (modality === 'debit') return 'À vista (Débito)'
   if (modality === 'credit_cash') return '1x (À vista)'
+  if (installments === ALL_INSTALLMENTS) return 'Todas as parcelas'
   return `${installments}x`
 }
 
@@ -241,32 +244,53 @@ export function resolveApplicableCardFee(
   const refDate = params.referenceDate ?? new Date().toISOString().slice(0, 10)
   const targetInstallments = params.modality === 'credit_installment' ? params.installments : 1
 
-  const eligible = fees.filter(
+  const pickByBrand = (
+    candidates: CardOperatorFee[],
+  ): { fee: CardOperatorFee; usedFallbackAllBrands: boolean } | null => {
+    if (candidates.length === 0) return null
+
+    const specificMatches = candidates
+      .filter((f) => f.brand === params.brand)
+      .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
+
+    if (specificMatches.length > 0) {
+      return { fee: specificMatches[0], usedFallbackAllBrands: false }
+    }
+
+    if (params.brand !== 'all') {
+      const fallbackMatches = candidates
+        .filter((f) => f.brand === 'all')
+        .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
+
+      if (fallbackMatches.length > 0) {
+        return { fee: fallbackMatches[0], usedFallbackAllBrands: true }
+      }
+    } else {
+      const anyBrandMatches = [...candidates].sort((a, b) => b.validFrom.localeCompare(a.validFrom))
+      if (anyBrandMatches.length > 0) {
+        return { fee: anyBrandMatches[0], usedFallbackAllBrands: true }
+      }
+    }
+
+    return null
+  }
+
+  const baseEligible = fees.filter(
     (f) =>
       f.operatorId === params.operatorId &&
       f.modality === params.modality &&
-      f.installments === targetInstallments &&
       isFeeValidOnDate(f, refDate),
   )
 
-  if (eligible.length === 0) return null
+  const exactInstallmentCandidates = baseEligible.filter((f) => f.installments === targetInstallments)
+  const exactMatch = pickByBrand(exactInstallmentCandidates)
+  if (exactMatch) return exactMatch
 
-  const specificMatches = eligible
-    .filter((f) => f.brand === params.brand)
-    .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
-
-  if (specificMatches.length > 0) {
-    return { fee: specificMatches[0], usedFallbackAllBrands: false }
-  }
-
-  if (params.brand !== 'all') {
-    const fallbackMatches = eligible
-      .filter((f) => f.brand === 'all')
-      .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
-
-    if (fallbackMatches.length > 0) {
-      return { fee: fallbackMatches[0], usedFallbackAllBrands: true }
-    }
+  // Fallback para taxa configurada como "Todas as parcelas" (installments === 0) no crédito parcelado
+  if (params.modality === 'credit_installment' && targetInstallments !== ALL_INSTALLMENTS) {
+    const allInstallmentsCandidates = baseEligible.filter((f) => f.installments === ALL_INSTALLMENTS)
+    const allInstallmentsMatch = pickByBrand(allInstallmentsCandidates)
+    if (allInstallmentsMatch) return allInstallmentsMatch
   }
 
   return null
@@ -379,11 +403,11 @@ export function validateCardFeeInput(
     return 'A taxa fixa não pode ser negativa.'
   }
 
-  if (!Number.isInteger(input.installments) || input.installments <= 0) {
-    return 'A quantidade de parcelas deve ser maior ou igual a 1.'
-  }
-
-  if ((input.modality === 'debit' || input.modality === 'credit_cash') && input.installments !== 1) {
+  if (input.modality === 'credit_installment') {
+    if (!Number.isInteger(input.installments) || input.installments < 0) {
+      return 'Informe uma quantidade de parcelas válida ou selecione "Todas as parcelas".'
+    }
+  } else if (!Number.isInteger(input.installments) || input.installments !== 1) {
     return 'Para débito ou crédito à vista, a quantidade de parcelas deve ser 1x.'
   }
 

@@ -112,7 +112,7 @@ async function consultFocusNfe(
 
   if (xmlRes.ok) {
     const xmlContent = await xmlRes.text()
-    if (xmlContent && xmlContent.includes('<nfeProc') || xmlContent.includes('<NFe')) {
+    if (xmlContent && (xmlContent.includes('<nfeProc') || xmlContent.includes('<NFe'))) {
       return { outcome: 'found_xml', xmlContent, metadata }
     }
   }

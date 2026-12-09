@@ -68,6 +68,53 @@ export default async function handler(req: any, res: any) {
       })
     }
 
+    // 1b. Validação de autenticação e autorização para ações administrativas e qualquer estorno real
+    const requiresAdminAuth = actorType !== 'customer' || order.payment_status === 'approved'
+    if (requiresAdminAuth) {
+      const authHeader = String(req.headers?.authorization || '')
+      const userJwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+      const anonKey = process.env.VITE_SUPABASE_ANON_KEY || ''
+
+      if (!userJwt) {
+        return res.status(401).json({
+          error: 'Autenticação obrigatória para cancelar/estornar este pedido.',
+        })
+      }
+
+      const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        headers: {
+          apikey: anonKey || serviceRoleKey,
+          Authorization: `Bearer ${userJwt}`,
+        },
+      })
+      if (!userRes.ok) {
+        return res.status(401).json({
+          error: 'Sessão inválida ou expirada. Faça login novamente.',
+        })
+      }
+
+      const userData = (await userRes.json().catch(() => ({}))) as { id?: string }
+      if (!userData?.id) {
+        return res.status(401).json({ error: 'Usuário não autenticado.' })
+      }
+
+      const memberRes = await fetch(
+        `${supabaseUrl}/rest/v1/organization_members?organization_id=eq.${encodeURIComponent(organizationId)}&user_id=eq.${encodeURIComponent(userData.id)}&select=organization_id,user_id&limit=1`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+        },
+      )
+      const memberRows = memberRes.ok ? await memberRes.json().catch(() => []) : []
+      if (!Array.isArray(memberRows) || memberRows.length === 0) {
+        return res.status(403).json({
+          error: 'Usuário sem permissão para cancelar ou estornar pedidos desta empresa.',
+        })
+      }
+    }
+
     const txRes = await fetch(
       `${supabaseUrl}/rest/v1/marketplace_payment_transactions?order_id=eq.${encodeURIComponent(orderId)}&organization_id=eq.${encodeURIComponent(organizationId)}&order=created_at.desc&limit=1`,
       {

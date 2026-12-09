@@ -2,6 +2,7 @@ import { supabase } from '@app/config/supabase'
 import { logger } from '@shared/lib/logger'
 import { crossTabSync } from '@shared/lib/cross-tab-sync'
 import { runIdempotentOperation } from '@shared/lib/idempotency'
+import { emitAuditLog } from '@shared/services/audit-logger.service'
 import type { ServiceResult, UUID } from '@shared/types/common'
 import type { BoletoCategory } from './boleto-pdf-parser.service'
 import { cashSessionService } from './cash-session.service'
@@ -517,6 +518,16 @@ export const cashBillsService = {
         this.clearAlertDismissal(organizationId)
       }
 
+      void emitAuditLog({
+        empresaId: organizationId,
+        modulo: 'FINANCEIRO',
+        acao: 'CRIACAO',
+        descricao: `Boleto/conta a pagar cadastrado: ${cleanDesc} — R$ ${amountStr} (venc. ${dueDateStr})`,
+        entidade: 'cash_bills',
+        entidadeId: createdBill.id,
+        dadosNovos: { amount: amountStr, dueDate: dueDateStr, category: params.category || 'Outros', status },
+      })
+
       return { success: true, data: createdBill }
     } catch (err) {
       logger.error('Exceção ao cadastrar boleto', err)
@@ -751,6 +762,16 @@ export const cashBillsService = {
         return { success: false, error: 'Não foi possível atualizar o status do boleto.' }
       }
 
+      void emitAuditLog({
+        empresaId: organizationId,
+        modulo: 'FINANCEIRO',
+        acao: status === 'cancelled' ? 'CANCELAMENTO' : 'EDICAO',
+        descricao: `Status do boleto ${billId} alterado para ${status}`,
+        entidade: 'cash_bills',
+        entidadeId: billId,
+        dadosNovos: { status },
+      })
+
       return { success: true, data: undefined }
     } catch {
       return { success: false, error: 'Não foi possível atualizar o status do boleto.' }
@@ -772,6 +793,15 @@ export const cashBillsService = {
         logger.error('Erro ao excluir boleto no Supabase', error)
         return { success: false, error: 'Não foi possível remover o boleto.' }
       }
+
+      void emitAuditLog({
+        empresaId: organizationId,
+        modulo: 'FINANCEIRO',
+        acao: 'EXCLUSAO',
+        descricao: `Boleto/conta a pagar excluído (${billId})`,
+        entidade: 'cash_bills',
+        entidadeId: billId,
+      })
 
       return { success: true, data: undefined }
     } catch {

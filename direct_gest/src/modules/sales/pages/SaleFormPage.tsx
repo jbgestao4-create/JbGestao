@@ -710,6 +710,20 @@ export function SaleFormPage() {
       originServiceOrderId: originServiceOrder?.id,
       originServiceOrderNumber: originServiceOrder?.orderNumber,
       cardFee,
+      installments:
+        paymentMethod === 'credit_card' && cardSelection?.modality === 'credit_installment'
+          ? cardSelection.installments
+          : undefined,
+      installmentAmount:
+        paymentMethod === 'credit_card' &&
+        cardSelection?.modality === 'credit_installment' &&
+        cardSelection.installments >= 2
+          ? (
+              (cardSelection.simulation && cardSelection.passThroughMode === 'pass_to_customer'
+                ? Number(cardSelection.simulation.chargedAmount)
+                : Number(total)) / cardSelection.installments
+            ).toFixed(2)
+          : undefined,
     }
 
     const res = await salesService.createSale(currentOrganization.id, params)
@@ -1377,10 +1391,40 @@ export function SaleFormPage() {
                     className="w-24 rounded border border-gray-300 py-1 px-2 text-right text-xs font-semibold text-gray-900 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
-                <div className="flex justify-between items-center text-sm font-bold text-gray-900 pt-2 border-t border-gray-200">
-                  <span>TOTAL A PAGAR:</span>
-                  <span className="text-xl font-extrabold text-blue-700">{formatCurrency(total)}</span>
-                </div>
+                {(() => {
+                  const isInstallmentCredit =
+                    paymentMethod === 'credit_card' &&
+                    cardFeeSelection?.modality === 'credit_installment' &&
+                    cardFeeSelection.installments >= 2
+                  const effectiveTotal =
+                    (paymentMethod === 'credit_card' || paymentMethod === 'debit_card') &&
+                    cardFeeSelection?.simulation &&
+                    cardFeeSelection.passThroughMode === 'pass_to_customer'
+                      ? Number(cardFeeSelection.simulation.chargedAmount)
+                      : Number(total)
+                  const installmentAmount = isInstallmentCredit
+                    ? effectiveTotal / cardFeeSelection.installments
+                    : 0
+
+                  return (
+                    <>
+                      <div className="flex justify-between items-center text-sm font-bold text-gray-900 pt-2 border-t border-gray-200">
+                        <span>TOTAL A PAGAR:</span>
+                        <span className="text-xl font-extrabold text-blue-700">
+                          {formatCurrency(effectiveTotal)}
+                        </span>
+                      </div>
+                      {isInstallmentCredit && effectiveTotal > 0 && (
+                        <div className="flex justify-between items-center rounded-lg bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 text-xs">
+                          <span className="font-medium text-blue-800">Parcelamento:</span>
+                          <span className="font-bold text-blue-900">
+                            {cardFeeSelection.installments}x de {formatCurrency(installmentAmount)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
 
               {/* Forma de Pagamento */}

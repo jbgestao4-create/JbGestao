@@ -66,6 +66,7 @@ export function SupplierFormPage() {
   const [documentSuccess, setDocumentSuccess] = useState('')
   const [loadedSupplierKey, setLoadedSupplierKey] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
   const [invoices, setInvoices] = useState<SupplierInvoice[]>([])
   const [invoiceListError, setInvoiceListError] = useState('')
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true)
@@ -214,6 +215,7 @@ export function SupplierFormPage() {
 
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isSubmittingRef.current) return
     if (!currentOrganization) {
       setFormError('Selecione uma organização antes de salvar o fornecedor.')
       return
@@ -257,21 +259,26 @@ export function SupplierFormPage() {
       return
     }
 
+    isSubmittingRef.current = true
     setIsSaving(true)
     setFormError('')
-    const params = { ...form, document: cleanDoc }
-    const result =
-      isEditing && supplierId
-        ? await supplierService.update(currentOrganization.id, supplierId, params)
-        : await supplierService.create(currentOrganization.id, params)
+    try {
+      const params = { ...form, document: cleanDoc }
+      const result =
+        isEditing && supplierId
+          ? await supplierService.update(currentOrganization.id, supplierId, params)
+          : await supplierService.create(currentOrganization.id, params)
 
-    if (!result.success) {
-      setFormError(result.error)
+      if (!result.success) {
+        setFormError(result.error)
+        return
+      }
+
+      void navigate('/orcafacil/suppliers/search')
+    } finally {
+      isSubmittingRef.current = false
       setIsSaving(false)
-      return
     }
-
-    void navigate('/orcafacil/suppliers/search')
   }
 
   const handleFileChange = (file: File | undefined) => {

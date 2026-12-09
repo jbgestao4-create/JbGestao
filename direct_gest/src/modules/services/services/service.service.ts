@@ -446,6 +446,15 @@ class ServiceService {
     params: CreateServiceParams,
   ): Promise<ServiceResult<{ serviceId: UUID }>> {
     try {
+      if (!params.name || params.name.trim().length < 2) {
+        return { success: false, error: 'O nome do serviço é obrigatório (mínimo de 2 caracteres).' }
+      }
+      const salePriceNum = Number(params.salePrice)
+      const opCostNum = Number(params.operationalCost || 0)
+      const laborCostNum = Number(params.laborCost || 0)
+      if (!Number.isFinite(salePriceNum) || salePriceNum < 0 || !Number.isFinite(opCostNum) || opCostNum < 0 || !Number.isFinite(laborCostNum) || laborCostNum < 0) {
+        return { success: false, error: 'Os valores financeiros do serviço devem ser números válidos e não negativos.' }
+      }
       const code = params.serviceCode?.trim() || (await this.generateNextServiceCode(organizationId))
 
       // Validação de unicidade de código
@@ -567,6 +576,15 @@ class ServiceService {
     params: CreateServiceParams,
   ): Promise<ServiceResult<void>> {
     try {
+      if (!params.name || params.name.trim().length < 2) {
+        return { success: false, error: 'O nome do serviço é obrigatório (mínimo de 2 caracteres).' }
+      }
+      const salePriceNum = Number(params.salePrice)
+      const opCostNum = Number(params.operationalCost || 0)
+      const laborCostNum = Number(params.laborCost || 0)
+      if (!Number.isFinite(salePriceNum) || salePriceNum < 0 || !Number.isFinite(opCostNum) || opCostNum < 0 || !Number.isFinite(laborCostNum) || laborCostNum < 0) {
+        return { success: false, error: 'Os valores financeiros do serviço devem ser números válidos e não negativos.' }
+      }
       // Validação de unicidade de código para outro serviço
       if (params.serviceCode?.trim()) {
         const code = params.serviceCode.trim()

@@ -161,6 +161,7 @@ describe('sales & inventory concurrency protection', () => {
       manufacturer: '',
       model: '',
       manufacturerReference: '',
+      attributes: {},
       purchasePrice: '10.00',
       extraPurchaseCost: '0',
       supplierProductCode: '',

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Button } from '@shared/components/ui/Button'
 import { X, Tag, Plus } from 'lucide-react'
 import { serviceService, type ServiceCategory } from '../services/service.service'
@@ -20,30 +20,37 @@ export function ServiceCategoryModal({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const isSubmittingRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
 
   if (!open) return null
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (isSubmittingRef.current) return
     if (!name.trim()) {
       setError('Informe o nome da categoria.')
       return
     }
 
+    isSubmittingRef.current = true
     setIsSubmitting(true)
     setError(null)
 
-    const res = await serviceService.createCategory(organizationId, name, description)
-    setIsSubmitting(false)
+    try {
+      const res = await serviceService.createCategory(organizationId, name, description)
 
-    if (res.success) {
-      setName('')
-      setDescription('')
-      onCategoryCreated(res.data)
-      onClose()
-    } else {
-      setError(res.error)
+      if (res.success) {
+        setName('')
+        setDescription('')
+        onCategoryCreated(res.data)
+        onClose()
+      } else {
+        setError(res.error)
+      }
+    } finally {
+      isSubmittingRef.current = false
+      setIsSubmitting(false)
     }
   }
 

@@ -588,7 +588,7 @@ export function OrganizationCardFeesSection({
                       <th className="py-2.5 px-3 font-semibold">Parcelamento</th>
                       <th className="py-2.5 px-3 font-semibold">Taxa (%)</th>
                       <th className="py-2.5 px-3 font-semibold">Taxa Fixa</th>
-                      <th className="py-2.5 px-3 font-semibold">Prazo</th>
+                      <th className="py-2.5 px-3 font-semibold">Compensação</th>
                       <th className="py-2.5 px-3 font-semibold">Vigência</th>
                       <th className="py-2.5 px-3 font-semibold">Status</th>
                       {canEdit && <th className="py-2.5 pl-3 text-right font-semibold">Ações</th>}

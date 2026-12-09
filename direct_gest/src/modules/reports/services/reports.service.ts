@@ -523,7 +523,8 @@ export const reportsService = {
     )
     const totalBillsPending = pendingBills.reduce((acc, b) => acc + (parseFloat(b.amount) || 0), 0)
 
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const now = new Date()
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const overdueBills = pendingBills.filter((b) => b.dueDate < todayStr)
     const totalBillsOverdue = overdueBills.reduce((acc, b) => acc + (parseFloat(b.amount) || 0), 0)
 

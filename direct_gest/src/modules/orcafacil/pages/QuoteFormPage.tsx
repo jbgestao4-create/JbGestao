@@ -600,7 +600,7 @@ export function QuoteFormPage() {
 
   const handleSubmit = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!currentOrganization) return
+    if (!currentOrganization || isSubmitting) return
 
     if (!selectedCustomerId) {
       setError('Selecione um cliente para o orçamento.')
@@ -643,6 +643,11 @@ export function QuoteFormPage() {
       items.some((item) => !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0)
     ) {
       setError('Informe um valor unitário válido e igual ou maior que zero para cada item.')
+      return
+    }
+    const parsedDiscount = Number((discount || '0').replace(',', '.'))
+    if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0) {
+      setError('Informe um valor de desconto válido e igual ou maior que zero.')
       return
     }
     if (forwardToSchedule && !scheduleDate) {

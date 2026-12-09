@@ -292,7 +292,7 @@ export function CashClosureModal({
             <strong>Aviso Importante (Termos de Uso):</strong> O sistema realiza controle gerencial interno. A emissão fiscal oficial e o pagamento de boletos/tributos devem ser realizados nos canais governamentais e bancários oficiais.
           </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-zinc-50 p-3.5 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zinc-50 p-3.5 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800">
             <div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">Terminal Aberto</p>
               <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -302,9 +302,10 @@ export function CashClosureModal({
             <button
               type="button"
               onClick={handleFillSystemValues}
-              className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-blue-700 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
             >
-              Preencher com valores do sistema
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Preencher com valores do sistema</span>
             </button>
           </div>
 

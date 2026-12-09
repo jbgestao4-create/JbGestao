@@ -729,7 +729,7 @@ export function ServiceOrderFormPage() {
     overrideStatus?: ServiceOrderStatus
     overridePendingReason?: string
   }) => {
-    if (!currentOrganization) return
+    if (!currentOrganization || isSaving) return
     setError(null)
     setInfoMessage(null)
 

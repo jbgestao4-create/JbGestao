@@ -150,10 +150,11 @@ describe('card-fees domain', () => {
       isActive: true,
     }
 
-    it('rejects negative percentage or fixed fees and zero installments', () => {
+    it('rejects negative percentage, fixed fees, negative installments or zero installments on debit', () => {
       expect(validateCardFeeInput({ ...baseInput, percentageFee: '-1' }, [])).not.toBeNull()
       expect(validateCardFeeInput({ ...baseInput, fixedFee: '-0.50' }, [])).not.toBeNull()
-      expect(validateCardFeeInput({ ...baseInput, installments: 0 }, [])).not.toBeNull()
+      expect(validateCardFeeInput({ ...baseInput, installments: -1 }, [])).not.toBeNull()
+      expect(validateCardFeeInput({ ...baseInput, modality: 'debit', installments: 0 }, [])).not.toBeNull()
     })
 
     it('rejects inactive operator', () => {
@@ -186,6 +187,50 @@ describe('card-fees domain', () => {
         }),
       ]
       expect(validateCardFeeInput(baseInput, existing)).toBeNull()
+    })
+
+    it('accepts installments = 0 (Todas as parcelas) for credit_installment and resolves it as fallback', () => {
+      expect(
+        validateCardFeeInput(
+          { ...baseInput, modality: 'credit_installment', installments: 0 },
+          [],
+        ),
+      ).toBeNull()
+
+      const allInstallmentsFee = makeFee({
+        id: 'fee-all-inst',
+        brand: 'all',
+        modality: 'credit_installment',
+        installments: 0,
+        percentageFee: '4.50',
+      })
+      const specific12xFee = makeFee({
+        id: 'fee-12x',
+        brand: 'all',
+        modality: 'credit_installment',
+        installments: 12,
+        percentageFee: '12.00',
+      })
+
+      // 6x usa fallback "Todas as parcelas"
+      const resolved6x = resolveApplicableCardFee([allInstallmentsFee, specific12xFee], {
+        operatorId: 'op-1',
+        brand: 'visa',
+        modality: 'credit_installment',
+        installments: 6,
+        referenceDate: '2026-06-15',
+      })
+      expect(resolved6x?.fee.id).toBe('fee-all-inst')
+
+      // 12x usa a taxa específica de 12x
+      const resolved12x = resolveApplicableCardFee([allInstallmentsFee, specific12xFee], {
+        operatorId: 'op-1',
+        brand: 'visa',
+        modality: 'credit_installment',
+        installments: 12,
+        referenceDate: '2026-06-15',
+      })
+      expect(resolved12x?.fee.id).toBe('fee-12x')
     })
   })
 })

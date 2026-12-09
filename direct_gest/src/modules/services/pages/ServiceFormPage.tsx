@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
 import { useAuth } from '@modules/auth/context/AuthContext'
@@ -52,6 +52,7 @@ export function ServiceFormPage() {
 
   const [activeTab, setActiveTab] = useState<'general' | 'pricing' | 'materials' | 'fiscal'>('general')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const isSubmittingRef = useRef(false)
   const [isLoadingData, setIsLoadingData] = useState(isEditing)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
@@ -286,6 +287,7 @@ export function ServiceFormPage() {
   // Submit do formulário
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (isSubmittingRef.current) return
     if (!currentOrganization) return
 
     if (!serviceCode.trim()) {
@@ -315,65 +317,69 @@ export function ServiceFormPage() {
       return
     }
 
+    isSubmittingRef.current = true
     setIsSubmitting(true)
     setErrorMessage(null)
 
-    const payload = {
-      serviceCode: serviceCode.trim(),
-      name: name.trim(),
-      description: description.trim() || null,
-      categoryId: categoryId || null,
-      billingUnit,
-      estimatedTime: estimatedTime.trim() || null,
-      isActive,
-      internalNotes: internalNotes.trim() || null,
+    try {
+      const payload = {
+        serviceCode: serviceCode.trim(),
+        name: name.trim(),
+        description: description.trim() || null,
+        categoryId: categoryId || null,
+        billingUnit,
+        estimatedTime: estimatedTime.trim() || null,
+        isActive,
+        internalNotes: internalNotes.trim() || null,
 
-      operationalCost: parseCurrencyInput(operationalCostInput).toFixed(4),
-      laborCost: parseCurrencyInput(laborCostInput).toFixed(4),
-      materialsCost: computedMaterialsCost.toFixed(4),
-      totalCost: computedTotalCost.toFixed(4),
-      salePrice: salePrice.toFixed(4),
-      profitMargin: parseCurrencyInput(profitMarginInput).toFixed(2),
-      minimumSalePrice: minimumPrice.toFixed(4),
-      allowDiscount,
-      commissionRate: parseCurrencyInput(commissionRateInput).toFixed(2),
+        operationalCost: parseCurrencyInput(operationalCostInput).toFixed(4),
+        laborCost: parseCurrencyInput(laborCostInput).toFixed(4),
+        materialsCost: computedMaterialsCost.toFixed(4),
+        totalCost: computedTotalCost.toFixed(4),
+        salePrice: salePrice.toFixed(4),
+        profitMargin: parseCurrencyInput(profitMarginInput).toFixed(2),
+        minimumSalePrice: minimumPrice.toFixed(4),
+        allowDiscount,
+        commissionRate: parseCurrencyInput(commissionRateInput).toFixed(2),
 
-      lc116Item: lc116Item.trim() || null,
-      nfsNationalCode: nfsNationalCode.trim() || null,
-      nfsMunicipalCode: nfsMunicipalCode.trim() || null,
-      cnaeCode: cnaeCode.trim() || null,
-      nbsCode: nbsCode.trim() || null,
-      fiscalDescription: fiscalDescription.trim() || null,
-      issRate: parseCurrencyInput(issRateInput).toFixed(4),
-      issTaxType,
-      issWithheld,
-      deductionsAllowed,
-      issRequirement,
-      cstIbsCbs: cstIbsCbs.trim() || null,
-      cClassTrib: cClassTrib.trim() || null,
-      ibsRate: parseCurrencyInput(ibsRateInput).toFixed(4),
-      cbsRate: parseCurrencyInput(cbsRateInput).toFixed(4),
-      taxRulesNotes: taxRulesNotes.trim() || null,
+        lc116Item: lc116Item.trim() || null,
+        nfsNationalCode: nfsNationalCode.trim() || null,
+        nfsMunicipalCode: nfsMunicipalCode.trim() || null,
+        cnaeCode: cnaeCode.trim() || null,
+        nbsCode: nbsCode.trim() || null,
+        fiscalDescription: fiscalDescription.trim() || null,
+        issRate: parseCurrencyInput(issRateInput).toFixed(4),
+        issTaxType,
+        issWithheld,
+        deductionsAllowed,
+        issRequirement,
+        cstIbsCbs: cstIbsCbs.trim() || null,
+        cClassTrib: cClassTrib.trim() || null,
+        ibsRate: parseCurrencyInput(ibsRateInput).toFixed(4),
+        cbsRate: parseCurrencyInput(cbsRateInput).toFixed(4),
+        taxRulesNotes: taxRulesNotes.trim() || null,
 
-      materials: materials.map((m) => ({
-        inventoryItemId: m.inventoryItemId,
-        quantity: m.quantity,
-        unit: m.unit,
-        unitCost: m.unitCost,
-      })),
-      creatorName: profile?.displayName || user?.email?.split('@')[0] || 'Operador',
-    }
+        materials: materials.map((m) => ({
+          inventoryItemId: m.inventoryItemId,
+          quantity: m.quantity,
+          unit: m.unit,
+          unitCost: m.unitCost,
+        })),
+        creatorName: profile?.displayName || user?.email?.split('@')[0] || 'Operador',
+      }
 
-    const res = isEditing && id
-      ? await serviceService.updateService(currentOrganization.id, id, payload)
-      : await serviceService.createService(currentOrganization.id, payload)
+      const res = isEditing && id
+        ? await serviceService.updateService(currentOrganization.id, id, payload)
+        : await serviceService.createService(currentOrganization.id, payload)
 
-    setIsSubmitting(false)
-
-    if (res.success) {
-      void navigate('/services')
-    } else {
-      setErrorMessage(res.error)
+      if (res.success) {
+        void navigate('/services')
+      } else {
+        setErrorMessage(res.error)
+      }
+    } finally {
+      isSubmittingRef.current = false
+      setIsSubmitting(false)
     }
   }
 

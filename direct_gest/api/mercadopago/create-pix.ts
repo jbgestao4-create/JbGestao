@@ -35,13 +35,24 @@ export default async function handler(req: any, res: any) {
       licenseDaysGranted,
     } = body
 
-    if (!organizationId || !amount) {
+    if (!organizationId || amount === undefined || amount === null) {
       return res.status(400).json({ error: 'Parâmetros obrigatórios ausentes: organizationId e amount.' })
     }
 
-    // 1. Busca Access Token do Mercado Pago (via payload, env ou banco de dados)
-    let accessToken = (body.accessToken as string)?.trim() || process.env.MERCADO_PAGO_ACCESS_TOKEN || ''
-    let notificationUrl = (body.notificationUrl as string)?.trim() || process.env.MERCADO_PAGO_WEBHOOK_URL || ''
+    const numericAmount = Number(amount)
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ error: 'O valor da cobrança (amount) deve ser um número positivo válido.' })
+    }
+
+    const parsedLicenseDays = Number(licenseDaysGranted)
+    const safeLicenseDays =
+      Number.isFinite(parsedLicenseDays) && parsedLicenseDays >= 1 && parsedLicenseDays <= 366
+        ? Math.round(parsedLicenseDays)
+        : 30
+
+    // 1. Busca Access Token e Webhook URL do Mercado Pago exclusivamente de env ou banco (nunca confia no cliente)
+    let accessToken = process.env.MERCADO_PAGO_ACCESS_TOKEN || ''
+    let notificationUrl = process.env.MERCADO_PAGO_WEBHOOK_URL || ''
 
     if ((!accessToken || !notificationUrl) && supabaseUrl && serviceRoleKey) {
       try {
@@ -77,7 +88,7 @@ export default async function handler(req: any, res: any) {
       (typeof req.headers?.['x-idempotency-key'] === 'string' && req.headers['x-idempotency-key'].trim()) ||
       ''
     const idempotencyKey = rawClientKey || crypto.randomUUID()
-    const formattedAmount = Number(Number(amount).toFixed(2))
+    const formattedAmount = Number(numericAmount.toFixed(2))
     const nameParts = (payerName || 'Cliente').trim().split(/\s+/)
     const firstName = nameParts[0] || 'Cliente'
     const lastName = nameParts.slice(1).join(' ') || 'Direct Gest'
@@ -172,7 +183,7 @@ export default async function handler(req: any, res: any) {
             payer_email: payerEmail,
             payer_document: payerDocument || null,
             expires_at: mpData.date_of_expiration,
-            license_days_granted: licenseDaysGranted || 30,
+            license_days_granted: safeLicenseDays,
             license_activated: false,
             raw_response: mpData,
           }),

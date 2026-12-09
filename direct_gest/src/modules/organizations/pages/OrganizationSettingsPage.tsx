@@ -890,20 +890,18 @@ export function OrganizationSettingsPage() {
           </button>
         )}
 
-        {canManageMembers && (
-          <button
-            type="button"
-            onClick={() => handleTabChange('card-fees')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-              activeTab === 'card-fees'
-                ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
-                : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <Percent className="w-4 h-4" />
-            Taxas de Cartão
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => handleTabChange('card-fees')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+            activeTab === 'card-fees'
+              ? 'bg-white dark:bg-slate-800 text-[var(--theme-primary,#F5820D)] shadow-xs border border-gray-200 dark:border-slate-700'
+              : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+          }`}
+        >
+          <Percent className="w-4 h-4" />
+          Taxas de Cartão
+        </button>
       </div>
 
       {activeTab === 'customization' ? (

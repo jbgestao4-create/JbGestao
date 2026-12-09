@@ -106,17 +106,18 @@ export function CardFeeFormModal({
     setModality(nextModality)
     if (nextModality === 'debit' || nextModality === 'credit_cash') {
       setInstallments(1)
-    } else if (installments < 2) {
-      setInstallments(2)
+    } else if (installments === 1) {
+      setInstallments(0)
     }
   }
 
-  const handleSettlementTermChange = (preset: SettlementTermPreset) => {
-    setSettlementTerm(preset)
-    const found = SETTLEMENT_TERM_OPTIONS.find((o) => o.value === preset)
-    if (found && preset !== 'custom') {
-      setSettlementDays(found.days)
-    }
+  const handleSettlementDaysChange = (rawValue: string) => {
+    const parsed = rawValue === '' ? 0 : Math.max(0, Math.min(365, Math.floor(Number(rawValue) || 0)))
+    setSettlementDays(parsed)
+    const matchingPreset = SETTLEMENT_TERM_OPTIONS.find(
+      (o) => o.value !== 'custom' && o.days === parsed,
+    )
+    setSettlementTerm(matchingPreset ? matchingPreset.value : 'custom')
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -234,7 +235,7 @@ export function CardFeeFormModal({
                   </label>
                   <div className="flex items-center gap-2">
                     <select
-                      value={installments <= 12 ? String(installments) : 'custom'}
+                      value={installments === 0 ? '0' : installments <= 12 ? String(installments) : 'custom'}
                       onChange={(e) => {
                         const val = e.target.value
                         if (val === 'custom') {
@@ -245,6 +246,7 @@ export function CardFeeFormModal({
                       }}
                       className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                     >
+                      <option value="0">Todas as parcelas</option>
                       {Array.from({ length: 12 }, (_, idx) => idx + 1).map((n) => (
                         <option key={n} value={n}>
                           {n}x
@@ -277,9 +279,9 @@ export function CardFeeFormModal({
           {/* Informações financeiras */}
           <div className="space-y-3 border-t border-gray-100 pt-4 dark:border-slate-800">
             <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
-              Informações Financeiras
+              Informações Financeiras e Tempo de Compensação
             </h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="Taxa percentual (%) *"
                 type="number"
@@ -307,29 +309,24 @@ export function CardFeeFormModal({
                   />
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-1.5">
-                <Select
-                  label="Prazo de recebimento *"
-                  value={settlementTerm}
-                  onChange={(e) =>
-                    handleSettlementTermChange(e.target.value as SettlementTermPreset)
-                  }
-                  options={SETTLEMENT_TERM_OPTIONS.map((o) => ({
-                    value: o.value,
-                    label: o.label,
-                  }))}
-                />
-                {settlementTerm === 'custom' && (
-                  <Input
-                    type="number"
-                    min={0}
-                    placeholder="Dias para recebimento"
-                    value={settlementDays}
-                    onChange={(e) => setSettlementDays(Math.max(0, Number(e.target.value) || 0))}
-                  />
-                )}
-              </div>
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 space-y-2.5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
+              <Input
+                label="Tempo de compensação (dias) *"
+                type="number"
+                min={0}
+                max={365}
+                placeholder="Ex.: 0 (na hora), 1, 14, 30"
+                value={settlementDays}
+                onChange={(e) => handleSettlementDaysChange(e.target.value)}
+                required
+              />
+              <p className="text-xs text-indigo-700/85 dark:text-indigo-300/85">
+                {settlementDays === 0
+                  ? 'Compensação imediata: o valor entra na hora no Saldo em Conta do Gerenciamento de Caixa.'
+                  : `Vendas com esta taxa aguardarão ${settlementDays} ${settlementDays === 1 ? 'dia' : 'dias'} em "Saldo Futuro" e entrarão automaticamente no "Saldo em Conta" após a compensação.`}
+              </p>
             </div>
           </div>
 

@@ -1,21 +1,35 @@
-import { useEffect, useState, useCallback, Suspense, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { useEffect, useState, useCallback, Suspense, lazy, type ReactNode } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
-import { useNavigate } from 'react-router-dom'
 import { QrCode, ShieldAlert, Building2, LogOut } from 'lucide-react'
 import { Button } from '@shared/components/ui/Button'
-import { PixPaymentCheckoutModal } from '@modules/companies/components/PixPaymentCheckoutModal'
 import { calculateCompanyLicenseStatus } from '@modules/companies/utils/license.utils'
 import { useTheme } from '@shared/context/ThemeContext'
-import { AppLayout } from '@app/layouts/AppLayout'
 import { BrandLoadingScreen } from '@shared/components/BrandLoadingScreen'
 import { isSystemOwner } from '@shared/utils/system-owner'
-import { FeedbackWidget } from '@modules/suggestions/components/FeedbackWidget'
 import { useScreenTimeTracker } from '@shared/hooks/useScreenTimeTracker'
 import { systemMaintenanceService, type MaintenanceStatus } from '@shared/services/system-maintenance.service'
-import { SystemMaintenanceScreen } from '@shared/components/SystemMaintenanceScreen'
 import { supabase } from '@app/config/supabase'
+
+const AppLayout = lazy(() =>
+  import('@app/layouts/AppLayout').then((m) => ({ default: m.AppLayout })),
+)
+const FeedbackWidget = lazy(() =>
+  import('@modules/suggestions/components/FeedbackWidget').then((m) => ({
+    default: m.FeedbackWidget,
+  })),
+)
+const PixPaymentCheckoutModal = lazy(() =>
+  import('@modules/companies/components/PixPaymentCheckoutModal').then((m) => ({
+    default: m.PixPaymentCheckoutModal,
+  })),
+)
+const SystemMaintenanceScreen = lazy(() =>
+  import('@shared/components/SystemMaintenanceScreen').then((m) => ({
+    default: m.SystemMaintenanceScreen,
+  })),
+)
 
 interface ProtectedRouteProps {
   children: ReactNode
@@ -161,15 +175,17 @@ export function ProtectedRoute({ children, hideLayout = false }: ProtectedRouteP
   // Se o sistema estiver em manutenção e o usuário não for desenvolvedor/proprietário
   if (maintenance.enabled && !isOwner) {
     return (
-      <SystemMaintenanceScreen
-        message={maintenance.message}
-        onRecheck={async () => {
-          const res = await systemMaintenanceService.getStatus()
-          if (res.success && res.data) {
-            setMaintenance(res.data)
-          }
-        }}
-      />
+      <Suspense fallback={<BrandLoadingScreen message="Verificando sistema..." />}>
+        <SystemMaintenanceScreen
+          message={maintenance.message}
+          onRecheck={async () => {
+            const res = await systemMaintenanceService.getStatus()
+            if (res.success && res.data) {
+              setMaintenance(res.data)
+            }
+          }}
+        />
+      </Suspense>
     )
   }
 
@@ -244,19 +260,23 @@ export function ProtectedRoute({ children, hideLayout = false }: ProtectedRouteP
           </div>
         </div>
 
-        <PixPaymentCheckoutModal
-          isOpen={isPixModalOpen}
-          onClose={async () => {
-            setIsPixModalOpen(false)
-            await reloadOrganizations()
-          }}
-          organizationId={currentOrganization.id}
-          prefillClientName={currentOrganization.name}
-          customTitle="Regularização de Licença • Liberação Imediata +30 Dias"
-          onPaymentSuccess={async () => {
-            await reloadOrganizations()
-          }}
-        />
+        {isPixModalOpen && (
+          <Suspense fallback={null}>
+            <PixPaymentCheckoutModal
+              isOpen={isPixModalOpen}
+              onClose={async () => {
+                setIsPixModalOpen(false)
+                await reloadOrganizations()
+              }}
+              organizationId={currentOrganization.id}
+              prefillClientName={currentOrganization.name}
+              customTitle="Regularização de Licença • Liberação Imediata +30 Dias"
+              onPaymentSuccess={async () => {
+                await reloadOrganizations()
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     )
   }
@@ -276,10 +296,12 @@ export function ProtectedRoute({ children, hideLayout = false }: ProtectedRouteP
   }
 
   return (
-    <AppLayout>
-      <Suspense fallback={<BrandLoadingScreen message="Carregando página..." fullScreen={false} />}>
-        {children}
-      </Suspense>
-    </AppLayout>
+    <Suspense fallback={<BrandLoadingScreen message="Carregando sistema..." />}>
+      <AppLayout>
+        <Suspense fallback={<BrandLoadingScreen message="Carregando página..." fullScreen={false} />}>
+          {children}
+        </Suspense>
+      </AppLayout>
+    </Suspense>
   )
 }
