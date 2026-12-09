@@ -280,7 +280,8 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     const marginPercent = parseFloat(cleaned)
     if (isNaN(marginPercent) || marginPercent < 0) return
 
-    const calculatedPrice = Math.round(item.unitCost * (1 + marginPercent / 100) * 100) / 100
+    const baseCost = item.totalCost > 0 ? item.totalCost : item.unitCost
+    const calculatedPrice = Math.round(baseCost * (1 + marginPercent / 100) * 100) / 100
     const isCompleted = calculatedPrice > 0
     const updatedItems = [...parsedData.items]
     updatedItems[index] = {
@@ -305,8 +306,9 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     }
     setParsedData({ ...parsedData, items: updatedItems })
 
-    if (newPrice > 0 && item.unitCost > 0) {
-      const pct = Math.round(((newPrice - item.unitCost) / item.unitCost) * 10000) / 100
+    const baseCost = item.totalCost > 0 ? item.totalCost : item.unitCost
+    if (newPrice > 0 && baseCost > 0) {
+      const pct = Math.round(((newPrice - baseCost) / baseCost) * 10000) / 100
       setItemMargins((prev) => ({ ...prev, [item.id]: pct >= 0 ? String(pct) : '' }))
     } else {
       setItemMargins((prev) => ({ ...prev, [item.id]: '' }))
@@ -318,7 +320,8 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
     const nextMargins: Record<string, string> = {}
     const updatedItems = parsedData.items.map((item) => {
       nextMargins[item.id] = String(marginPercent)
-      const price = Math.round(item.unitCost * (1 + marginPercent / 100) * 100) / 100
+      const baseCost = item.totalCost > 0 ? item.totalCost : item.unitCost
+      const price = Math.round(baseCost * (1 + marginPercent / 100) * 100) / 100
       const isCompleted = price > 0
       return {
         ...item,
@@ -806,7 +809,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                           )}
                           {item.existingItemId ? (
                             <div className="mt-1 inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
-                              Já cadastrado • Somará +{item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 4 })} ao estoque
+                              Já cadastrado • Somará +{Math.max(1, Math.round(item.quantity))} ao estoque
                             </div>
                           ) : (
                             <div className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
@@ -847,7 +850,7 @@ export function ImportInvoiceModal({ open, onClose, onSuccess }: ImportInvoiceMo
                         </td>
                         <td className="px-2 py-2 font-bold text-gray-600 whitespace-nowrap">{item.unit}</td>
                         <td className="px-2 py-2 text-right font-semibold text-gray-900 whitespace-nowrap">
-                          {item.quantity.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}
+                          {Math.max(1, Math.round(item.quantity))}
                         </td>
                         <td className="px-2 py-2 text-right text-gray-600 font-mono whitespace-nowrap">
                           {item.unitCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
