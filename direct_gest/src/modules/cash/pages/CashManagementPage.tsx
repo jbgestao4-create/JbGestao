@@ -47,9 +47,9 @@ import { CashClosureModal } from '../components/CashClosureModal';
 import { ManualMovementModal } from '../components/ManualMovementModal';
 import { BoletoFormModal } from '../components/BoletoFormModal';
 import { PayBillModal } from '../components/PayBillModal';
-import { CashPaymentMethodsReportTab } from '../components/CashPaymentMethodsReportTab';
+import { ReceivablesTab } from '../components/ReceivablesTab';
 
-type ActiveTab = 'session' | 'bills' | 'history' | 'payment-report';
+type ActiveTab = 'session' | 'bills' | 'receivables' | 'history';
 
 export function CashManagementPage() {
   const { currentOrganization } = useOrganization();
@@ -59,7 +59,7 @@ export function CashManagementPage() {
   // Tab state
   const currentTabParam = searchParams.get('tab') as ActiveTab | null;
   const [activeTab, setActiveTab] = useState<ActiveTab>(
-    currentTabParam && ['session', 'bills', 'history', 'payment-report'].includes(currentTabParam)
+    currentTabParam && ['session', 'bills', 'receivables', 'history'].includes(currentTabParam)
       ? currentTabParam
       : 'session'
   );
@@ -1159,8 +1159,8 @@ export function CashManagementPage() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="border-b border-zinc-200 dark:border-zinc-800">
-        <nav className="-mb-px flex space-x-6">
+      <div className="border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto">
+        <nav className="-mb-px flex space-x-6 whitespace-nowrap">
           <button
             onClick={() => handleTabChange('session')}
             className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition ${
@@ -1191,6 +1191,18 @@ export function CashManagementPage() {
           </button>
 
           <button
+            onClick={() => handleTabChange('receivables')}
+            className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition ${
+              activeTab === 'receivables'
+                ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
+                : 'border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-300'
+            }`}
+          >
+            <ArrowDownRight className="h-4 w-4" />
+            Contas a Receber
+          </button>
+
+          <button
             onClick={() => handleTabChange('history')}
             className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition ${
               activeTab === 'history'
@@ -1200,18 +1212,6 @@ export function CashManagementPage() {
           >
             <History className="h-4 w-4" />
             Histórico de Caixas
-          </button>
-
-          <button
-            onClick={() => handleTabChange('payment-report')}
-            className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition ${
-              activeTab === 'payment-report'
-                ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
-                : 'border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-300'
-            }`}
-          >
-            <CreditCard className="h-4 w-4" />
-            Relatório por Forma de Pagamento
           </button>
         </nav>
       </div>
@@ -1944,12 +1944,15 @@ export function CashManagementPage() {
         </div>
       )}
 
-      {/* ABA 4: Relatório por Forma de Pagamento */}
-      {activeTab === 'payment-report' && (
-        <CashPaymentMethodsReportTab
-          allOrgSales={allOrgSales}
-          marketplaceApprovedOrders={marketplaceApprovedOrders}
-          organizationName={currentOrganization?.name}
+      {/* ABA: Contas a Receber */}
+      {activeTab === 'receivables' && currentOrganization && (
+        <ReceivablesTab
+          organizationId={currentOrganization.id}
+          activeSession={activeSession}
+          onRefreshCash={() => {
+            void loadActiveSession();
+            void loadAccountTotals();
+          }}
         />
       )}
 

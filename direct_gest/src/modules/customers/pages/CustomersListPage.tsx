@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
 import { useModuleAccess } from '@modules/access-control/context/ModuleAccessContext'
 import { customerService, type Customer } from '../services/customer.service'
+import { cashService } from '@modules/cash/services/cash.service'
+import { getPendingAmount } from '@modules/cash/domain/cash-management'
 import { formatCustomerDocument } from '../utils/customer-document'
 import { formatPostalCode } from '../utils/postal-code'
 import { Card, CardContent } from '@shared/components/ui/Card'
@@ -33,6 +35,7 @@ export function CustomersListPage() {
   const canDeleteCustomer = userRole === 'owner' || userRole === 'admin' || canCreateOrEditCustomer
   const navigate = useNavigate()
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [delinquentCustomerIds, setDelinquentCustomerIds] = useState<Set<string>>(new Set())
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -48,13 +51,33 @@ export function CustomersListPage() {
       }
 
       setLoadError('')
-      const result = await customerService.list(currentOrganization.id)
+      const [result, cashResult] = await Promise.all([
+        customerService.list(currentOrganization.id),
+        cashService.listEntries(currentOrganization.id).catch(() => null),
+      ])
       if (ignore) return
 
       if (result.success) {
         setCustomers(result.data)
       } else {
         setLoadError(result.error)
+      }
+
+      if (cashResult && cashResult.success && cashResult.data) {
+        const pendingIds = new Set<string>()
+        for (const entry of cashResult.data) {
+          if (
+            entry.direction === 'income' &&
+            !entry.quoteId &&
+            !entry.inventoryMovementId &&
+            !entry.canceledAt &&
+            entry.customerId &&
+            getPendingAmount(entry) > 0
+          ) {
+            pendingIds.add(entry.customerId)
+          }
+        }
+        setDelinquentCustomerIds(pendingIds)
       }
       setIsLoading(false)
     }
@@ -215,10 +238,15 @@ export function CustomersListPage() {
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
                         {getCustomerInitials(customer.name)}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex flex-wrap items-center gap-2">
                         <h2 className="truncate text-base font-bold text-gray-900 dark:text-white">
                           {customer.name}
                         </h2>
+                        {delinquentCustomerIds.has(customer.id) && (
+                          <span className="inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                            Inadimplente em Contas a Receber
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 self-end sm:self-auto">

@@ -17,6 +17,9 @@ import { useAuth } from '@modules/auth/context/AuthContext'
 import { useOrganization } from '@modules/organizations/context/OrganizationContext'
 import { inventoryService } from '@modules/inventory/services/inventory.service'
 import { cashBillsService } from '@modules/cash/services/cash-bills.service'
+import { cashService } from '@modules/cash/services/cash.service'
+import { getPendingAmount } from '@modules/cash/domain/cash-management'
+import { formatCurrency } from '@shared/utils/monetary'
 import { organizationBillingService } from '@modules/organizations/services/organization-billing.service'
 import { systemNotificationService } from '@shared/services/system-notification.service'
 
@@ -148,10 +151,13 @@ export function HeaderNotificationsButton() {
       const orgId = currentOrganization?.id
       const readKeys = readStorageKey ? loadReadKeys(readStorageKey) : new Set<string>()
 
-      const [invRes, sysRes, billsRes, billingInfo] = await Promise.all([
+      const [invRes, sysRes, billsRes, cashEntriesRes, billingInfo] = await Promise.all([
         orgId ? inventoryService.list(orgId) : Promise.resolve({ success: true, data: [] as never[] }),
         systemNotificationService.getMyActiveNotifications(orgId || null),
         orgId ? cashBillsService.listBills(orgId) : Promise.resolve({ success: true, data: [] as never[] }),
+        orgId
+          ? cashService.listEntries(orgId).catch(() => ({ success: true as const, data: [] as never[] }))
+          : Promise.resolve({ success: true as const, data: [] as never[] }),
         orgId && currentOrganization
           ? organizationBillingService
               .getBillingInfo({
@@ -256,6 +262,44 @@ export function HeaderNotificationsButton() {
                       : `Boleto/Conta vence em ${diff} ${diff === 1 ? 'dia' : 'dias'}: ${bill.description}`,
                 subtitle: `Vencimento: ${formattedDue}`,
                 href: '/cash?tab=bills',
+              })
+            }
+          }
+        }
+      }
+
+      // 2b. Contas a Receber vencidas ou vencendo hoje
+      if (cashEntriesRes.success && Array.isArray(cashEntriesRes.data)) {
+        for (const entry of cashEntriesRes.data) {
+          if (
+            entry.direction !== 'income' ||
+            entry.quoteId ||
+            entry.inventoryMovementId ||
+            entry.canceledAt ||
+            !entry.dueDate
+          ) {
+            continue
+          }
+          const pending = getPendingAmount(entry)
+          if (pending <= 0) continue
+
+          const diff = getDiffDays(entry.dueDate)
+          if (diff !== null && diff <= 0) {
+            const readKey = `receivable-${entry.id}-${entry.dueDate.slice(0, 10)}`
+            if (!readKeys.has(readKey)) {
+              const formattedDue = entry.dueDate.slice(0, 10).split('-').reverse().join('/')
+              const debtor = entry.customerName || entry.description
+              collected.push({
+                id: `receivable-${entry.id}`,
+                readKey,
+                category: 'bill',
+                severity: diff < 0 ? 'critical' : 'warning',
+                title:
+                  diff < 0
+                    ? `Conta a receber vencida: ${debtor}`
+                    : `Conta a receber vence hoje: ${debtor}`,
+                subtitle: `${entry.description} • Vencimento: ${formattedDue} • Pendente: ${formatCurrency(pending)}`,
+                href: '/cash?tab=receivables',
               })
             }
           }

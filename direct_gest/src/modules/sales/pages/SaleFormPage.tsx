@@ -1433,7 +1433,7 @@ export function SaleFormPage() {
                   Forma de Pagamento:
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['money', 'pix', 'credit_card', 'debit_card', 'on_credit'] as PaymentMethod[]).map(
+                  {(['money', 'pix', 'credit_card', 'debit_card'] as PaymentMethod[]).map(
                     (method) => {
                       const isSelected = paymentMethod === method
                       return (
