@@ -478,7 +478,7 @@ export const companyManagementService = {
       let orgs: any[] = []
       const { data: orgsFull, error: orgsErr0 } = await supabase
         .from('organizations')
-        .select('id, name, slug, is_active, trial_ends_at, created_at, admin_email, admin_name, cnpj, address, responsible, notes')
+        .select('id, name, slug, is_active, trial_ends_at, created_at, admin_email, admin_name, cnpj, address, responsible, notes, last_access_at')
         .order('created_at', { ascending: false })
 
       if (!orgsErr0 && orgsFull) {
@@ -486,7 +486,7 @@ export const companyManagementService = {
       } else {
         const { data: orgsWithStatus, error: orgsErr1 } = await supabase
           .from('organizations')
-          .select('id, name, slug, is_active, trial_ends_at, created_at')
+          .select('id, name, slug, is_active, trial_ends_at, created_at, last_access_at')
           .order('created_at', { ascending: false })
 
         if (!orgsErr1 && orgsWithStatus) {

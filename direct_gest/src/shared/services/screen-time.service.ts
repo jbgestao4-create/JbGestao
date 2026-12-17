@@ -23,6 +23,26 @@ export function formatScreenTime(totalSeconds: number | null | undefined): strin
 }
 
 /**
+ * Retorna o timestamp ISO mais recente entre duas datas (ignorando valores inválidos/nulos).
+ */
+export function pickMostRecentIso(
+  first: string | null | undefined,
+  second: string | null | undefined,
+): string | null {
+  const firstMs = first ? new Date(first).getTime() : NaN
+  const secondMs = second ? new Date(second).getTime() : NaN
+  const firstValid = !Number.isNaN(firstMs)
+  const secondValid = !Number.isNaN(secondMs)
+
+  if (firstValid && secondValid) {
+    return firstMs >= secondMs ? first! : second!
+  }
+  if (firstValid) return first!
+  if (secondValid) return second!
+  return null
+}
+
+/**
  * Formata a data e hora do último acesso no padrão brasileiro (DD/MM/AAAA às HH:MM:SS).
  */
 export function formatLastAccess(dateString: string | null | undefined): string {
@@ -154,7 +174,7 @@ export const screenTimeService = {
             const localSecs = Number(local?.screenTimeSeconds || 0)
             activityMap.set(row.user_id, {
               screenTimeSeconds: Math.max(remoteSecs, localSecs),
-              lastAccessAt: local?.lastAccessAt || row.last_access_at || null,
+              lastAccessAt: pickMostRecentIso(local?.lastAccessAt, row.last_access_at),
             })
           }
         })

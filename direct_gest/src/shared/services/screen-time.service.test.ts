@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   formatScreenTime,
   formatLastAccess,
+  pickMostRecentIso,
   screenTimeService,
 } from './screen-time.service'
 import { supabase } from '@app/config/supabase'
@@ -122,6 +123,59 @@ describe('screen-time.service', () => {
       const result = await screenTimeService.getOrganizationMembersActivity('org-1')
       expect(result.get('user-1')?.screenTimeSeconds).toBe(1800)
       expect(result.get('user-2')?.screenTimeSeconds).toBe(3600)
+    })
+
+    it('prioriza o timestamp remoto quando o cache local está desatualizado', async () => {
+      localStorage.setItem(
+        'jb_user_screen_time_user-1',
+        JSON.stringify({
+          screenTimeSeconds: 100,
+          lastAccessAt: '2026-12-01T10:00:00.000Z',
+        }),
+      )
+
+      ;(supabase.rpc as any) = vi.fn().mockResolvedValue({
+        data: [
+          {
+            user_id: 'user-1',
+            screen_time_seconds: 500,
+            last_access_at: '2026-12-17T18:00:00.000Z',
+          },
+        ],
+        error: null,
+      })
+
+      const result = await screenTimeService.getOrganizationMembersActivity('org-1')
+      expect(result.get('user-1')?.lastAccessAt).toBe('2026-12-17T18:00:00.000Z')
+    })
+
+    it('envia p_org_id na RPC record_user_screen_time quando orgId é informado', async () => {
+      const mockRpc = vi.fn().mockResolvedValue({ error: null })
+      ;(supabase.rpc as any) = mockRpc
+
+      await screenTimeService.recordScreenTime('user-1', 0, 'org-infotech')
+      expect(mockRpc).toHaveBeenCalledWith('record_user_screen_time', {
+        p_seconds: 0,
+        p_user_id: 'user-1',
+        p_org_id: 'org-infotech',
+      })
+    })
+  })
+
+  describe('pickMostRecentIso', () => {
+    it('seleciona sempre a data mais recente entre duas datas válidas', () => {
+      expect(pickMostRecentIso('2026-12-01T10:00:00.000Z', '2026-12-04T20:30:16.000Z')).toBe(
+        '2026-12-04T20:30:16.000Z',
+      )
+      expect(pickMostRecentIso('2026-12-17T19:00:00.000Z', '2026-12-04T20:30:16.000Z')).toBe(
+        '2026-12-17T19:00:00.000Z',
+      )
+    })
+
+    it('ignora valores nulos ou inválidos e retorna null quando ambos são inválidos', () => {
+      expect(pickMostRecentIso(null, '2026-12-04T20:30:16.000Z')).toBe('2026-12-04T20:30:16.000Z')
+      expect(pickMostRecentIso('invalido', '2026-12-04T20:30:16.000Z')).toBe('2026-12-04T20:30:16.000Z')
+      expect(pickMostRecentIso(null, undefined)).toBeNull()
     })
   })
 })
